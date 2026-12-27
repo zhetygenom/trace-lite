@@ -1,0 +1,1493 @@
+{
+  "dataset_id": "demo-mock-001",
+  "file_name": "transactions.csv (демо-мок)",
+  "mode": "offline",
+  "summary": {
+    "n_tx": 16,
+    "n_accounts": 15,
+    "total_amount": 8021100,
+    "period": {
+      "from": "2025-11-01",
+      "to": "2025-11-30"
+    },
+    "tx_levels": {
+      "low": 3,
+      "medium": 1,
+      "high": 12
+    },
+    "acc_levels": {
+      "low": 7,
+      "medium": 1,
+      "high": 7
+    },
+    "n_cases": 2,
+    "queue_reduction_pct": 83.3,
+    "guard": {
+      "salary_tx": 48,
+      "merchants": 14,
+      "group_tx": 13,
+      "big_purchases": 10,
+      "max_safe_amount": 4200000
+    }
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "type": "diamond",
+      "title": "Ромб-распределение · 3 дропа",
+      "score": 98,
+      "level": "high",
+      "n_tx": 7,
+      "tx_ids": [
+        "T000401",
+        "T000402",
+        "T000403",
+        "T000404",
+        "T000405",
+        "T000406",
+        "T000407"
+      ],
+      "accounts": [
+        "ACC0217",
+        "ACC0223",
+        "ACC0228",
+        "ACC0229",
+        "ACC0231",
+        "ACC0137"
+      ],
+      "sink_accounts": [
+        "ACC0137"
+      ],
+      "total_in": 900000,
+      "total_out": 846000,
+      "retention_pct": 94,
+      "duration_min": 29,
+      "start_ts": "2025-11-10T21:10:00",
+      "end_ts": "2025-11-10T21:39:00",
+      "channels": [
+        "mobile",
+        "atm"
+      ],
+      "top_reasons": [
+        {
+          "code": "DIAMOND_PATTERN",
+          "text": "Дробление 900 000 ₸ через 3 промежуточных счёта с последующим сбором 846 000 ₸ (94%) на ACC0137 за 29 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Быстрый транзит средств через 4 новых счёта (интервалы +9…+15 мин, доля передачи 97%)",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P99",
+          "text": "Короткая история (n < 3) у ACC0223 и 3 транзитных счетов; сумма превышает общий порог p95 (309 030 ₸)",
+          "points": 23
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "type": "collector",
+      "title": "Сборщик · 4 входящих → сброс",
+      "score": 96,
+      "level": "high",
+      "n_tx": 5,
+      "tx_ids": [
+        "T000511",
+        "T000512",
+        "T000513",
+        "T000514",
+        "T000515"
+      ],
+      "accounts": [
+        "ACC0041",
+        "ACC0058",
+        "ACC0073",
+        "ACC0089",
+        "ACC0126",
+        "ACC0105"
+      ],
+      "sink_accounts": [
+        "ACC0126",
+        "ACC0105"
+      ],
+      "total_in": 285000,
+      "total_out": 273600,
+      "retention_pct": 96,
+      "duration_min": 38,
+      "start_ts": "2025-11-14T18:05:00",
+      "end_ts": "2025-11-14T18:43:00",
+      "channels": [
+        "mobile",
+        "web",
+        "atm"
+      ],
+      "top_reasons": [
+        {
+          "code": "COLLECTOR_HUB",
+          "text": "Счёт ACC0126 собрал 4 перевода от разных отправителей на 285 000 ₸ за 26 мин",
+          "points": 42
+        },
+        {
+          "code": "RAPID_CASHOUT",
+          "text": "Сброс 273 600 ₸ (96% собранной суммы) на ACC0105 через 12 мин с выводом через ATM",
+          "points": 34
+        },
+        {
+          "code": "NEW_COLLECTOR_ACCOUNT",
+          "text": "Возраст счёта-сборщика ACC0126 — 11 дн, короткая история (n < 3 исходящих)",
+          "points": 20
+        }
+      ]
+    }
+  ],
+  "transactions": [
+    {
+      "id": "T000104",
+      "ts": "2025-11-05T10:00:00",
+      "sender": "ACC0010",
+      "receiver": "ACC0094",
+      "amount": 480000,
+      "channel": "transfer",
+      "city": "Almaty",
+      "sender_age_days": 950,
+      "risk_score": 6,
+      "risk_level": "low",
+      "reasons": [
+        {
+          "code": "SALARY_PATTERN",
+          "text": "Регулярное зарплатное зачисление 480 000 ₸ от корпоративного отправителя",
+          "points": 6
+        }
+      ],
+      "case_id": null
+    },
+    {
+      "id": "T000198",
+      "ts": "2025-11-07T12:15:00",
+      "sender": "ACC0094",
+      "receiver": "ACC0109",
+      "amount": 18500,
+      "channel": "pos",
+      "city": "Almaty",
+      "sender_age_days": 620,
+      "risk_score": 8,
+      "risk_level": "low",
+      "reasons": [
+        {
+          "code": "NORMAL_MERCHANT",
+          "text": "Типичная оплата 18 500 ₸ у известного мерчанта в обычном городе",
+          "points": 8
+        }
+      ],
+      "case_id": null
+    },
+    {
+      "id": "T000277",
+      "ts": "2025-11-08T16:40:00",
+      "sender": "ACC0094",
+      "receiver": "ACC0109",
+      "amount": 4200000,
+      "channel": "pos",
+      "city": "Almaty",
+      "sender_age_days": 620,
+      "risk_score": 25,
+      "risk_level": "low",
+      "reasons": [
+        {
+          "code": "HIGH_AMOUNT_P99",
+          "text": "Крупная сумма 4 200 000 ₸ выше порога p99 (679 535 ₸)",
+          "points": 60
+        },
+        {
+          "code": "MERCHANT_GUARD",
+          "text": "Покупка у проверенного мерчанта ACC0109 (POS, типичный город) — снижение риска",
+          "points": -35
+        }
+      ],
+      "case_id": null
+    },
+    {
+      "id": "T000401",
+      "ts": "2025-11-10T21:10:00",
+      "sender": "ACC0217",
+      "receiver": "ACC0223",
+      "amount": 900000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 412,
+      "risk_score": 94,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_ENTRY",
+          "text": "Вход 900 000 ₸ в схему ромб-распределения на новый счёт ACC0223 (возраст 6 дн)",
+          "points": 45
+        },
+        {
+          "code": "HIGH_AMOUNT_P99",
+          "text": "Сумма 900 000 ₸ превышает p99 (679 535 ₸)",
+          "points": 29
+        },
+        {
+          "code": "RAPID_FANOUT_NEXT",
+          "text": "Получатель ACC0223 раздробил сумму на 3 счёта через 9 мин",
+          "points": 20
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000402",
+      "ts": "2025-11-10T21:19:00",
+      "sender": "ACC0223",
+      "receiver": "ACC0228",
+      "amount": 295000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 6,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_SPLIT",
+          "text": "Ветвь 1 из 3 схемы ромба: 295 000 ₸ (33% от входа) через +9 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Быстрый транзит с нового счёта ACC0223 (возраст 6 дн)",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3): сравнение с общими порогами p95/p99",
+          "points": 23
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000403",
+      "ts": "2025-11-10T21:21:00",
+      "sender": "ACC0223",
+      "receiver": "ACC0229",
+      "amount": 290000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 6,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_SPLIT",
+          "text": "Ветвь 2 из 3 схемы ромба: 290 000 ₸ (32% от входа) через +11 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Быстрый транзит с нового счёта ACC0223 (возраст 6 дн)",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3): сравнение с общими порогами p95/p99",
+          "points": 23
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000404",
+      "ts": "2025-11-10T21:24:00",
+      "sender": "ACC0223",
+      "receiver": "ACC0231",
+      "amount": 288000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 6,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_SPLIT",
+          "text": "Ветвь 3 из 3 схемы ромба: 288 000 ₸ (32% от входа) через +14 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Быстрый транзит с нового счёта ACC0223 (возраст 6 дн)",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3): сравнение с общими порогами p95/p99",
+          "points": 23
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000405",
+      "ts": "2025-11-10T21:33:00",
+      "sender": "ACC0228",
+      "receiver": "ACC0137",
+      "amount": 286000,
+      "channel": "mobile",
+      "city": "Astana",
+      "sender_age_days": 4,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_MERGE",
+          "text": "Сбор ветви 1 на точку вывода ACC0137: 286 000 ₸ (97% полученной суммы) через +14 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Транзитный счёт ACC0228 (возраст 4 дн, n < 3) перевёл средства почти без остатка",
+          "points": 33
+        },
+        {
+          "code": "SHARED_SINK",
+          "text": "Общий получатель ACC0137 для 3 параллельных ветвей",
+          "points": 20
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000406",
+      "ts": "2025-11-10T21:36:00",
+      "sender": "ACC0229",
+      "receiver": "ACC0137",
+      "amount": 281000,
+      "channel": "mobile",
+      "city": "Astana",
+      "sender_age_days": 5,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_MERGE",
+          "text": "Сбор ветви 2 на точку вывода ACC0137: 281 000 ₸ (97% полученной суммы) через +15 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Транзитный счёт ACC0229 (возраст 5 дн, n < 3) перевёл средства почти без остатка",
+          "points": 33
+        },
+        {
+          "code": "SHARED_SINK",
+          "text": "Общий получатель ACC0137 для 3 параллельных ветвей",
+          "points": 20
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000407",
+      "ts": "2025-11-10T21:39:00",
+      "sender": "ACC0231",
+      "receiver": "ACC0137",
+      "amount": 279000,
+      "channel": "atm",
+      "city": "Astana",
+      "sender_age_days": 3,
+      "risk_score": 98,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "DIAMOND_MERGE",
+          "text": "Сбор ветви 3 на точку вывода ACC0137: 279 000 ₸ (97% полученной суммы) через +15 мин, канал ATM",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Транзитный счёт ACC0231 (возраст 3 дн, n < 3) перевёл средства почти без остатка",
+          "points": 33
+        },
+        {
+          "code": "SHARED_SINK",
+          "text": "Общий получатель ACC0137 для 3 параллельных ветвей",
+          "points": 20
+        }
+      ],
+      "case_id": "C01"
+    },
+    {
+      "id": "T000511",
+      "ts": "2025-11-14T18:05:00",
+      "sender": "ACC0041",
+      "receiver": "ACC0126",
+      "amount": 72000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 380,
+      "risk_score": 72,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "COLLECTOR_INFLOW",
+          "text": "Входящий перевод 72 000 ₸ на счёт-сборщик ACC0126 (1 из 4 за 26 мин)",
+          "points": 42
+        },
+        {
+          "code": "SUBSEQUENT_CASHOUT",
+          "text": "Собранные средства переведены на ACC0105 через 12 мин после последнего входа",
+          "points": 30
+        }
+      ],
+      "case_id": "C02"
+    },
+    {
+      "id": "T000512",
+      "ts": "2025-11-14T18:14:00",
+      "sender": "ACC0058",
+      "receiver": "ACC0126",
+      "amount": 68000,
+      "channel": "mobile",
+      "city": "Shymkent",
+      "sender_age_days": 295,
+      "risk_score": 72,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "COLLECTOR_INFLOW",
+          "text": "Входящий перевод 68 000 ₸ на счёт-сборщик ACC0126 (2 из 4 за 26 мин)",
+          "points": 42
+        },
+        {
+          "code": "SUBSEQUENT_CASHOUT",
+          "text": "Собранные средства переведены на ACC0105 через 12 мин после последнего входа",
+          "points": 30
+        }
+      ],
+      "case_id": "C02"
+    },
+    {
+      "id": "T000513",
+      "ts": "2025-11-14T18:22:00",
+      "sender": "ACC0073",
+      "receiver": "ACC0126",
+      "amount": 75000,
+      "channel": "web",
+      "city": "Karaganda",
+      "sender_age_days": 510,
+      "risk_score": 72,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "COLLECTOR_INFLOW",
+          "text": "Входящий перевод 75 000 ₸ на счёт-сборщик ACC0126 (3 из 4 за 26 мин)",
+          "points": 42
+        },
+        {
+          "code": "SUBSEQUENT_CASHOUT",
+          "text": "Собранные средства переведены на ACC0105 через 12 мин после последнего входа",
+          "points": 30
+        }
+      ],
+      "case_id": "C02"
+    },
+    {
+      "id": "T000514",
+      "ts": "2025-11-14T18:31:00",
+      "sender": "ACC0089",
+      "receiver": "ACC0126",
+      "amount": 70000,
+      "channel": "mobile",
+      "city": "Almaty",
+      "sender_age_days": 190,
+      "risk_score": 72,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "COLLECTOR_INFLOW",
+          "text": "Входящий перевод 70 000 ₸ на счёт-сборщик ACC0126 (4 из 4 за 26 мин)",
+          "points": 42
+        },
+        {
+          "code": "SUBSEQUENT_CASHOUT",
+          "text": "Собранные средства переведены на ACC0105 через 12 мин после последнего входа",
+          "points": 30
+        }
+      ],
+      "case_id": "C02"
+    },
+    {
+      "id": "T000515",
+      "ts": "2025-11-14T18:43:00",
+      "sender": "ACC0126",
+      "receiver": "ACC0105",
+      "amount": 273600,
+      "channel": "atm",
+      "city": "Almaty",
+      "sender_age_days": 11,
+      "risk_score": 96,
+      "risk_level": "high",
+      "reasons": [
+        {
+          "code": "COLLECTOR_CASHOUT",
+          "text": "Сброс 273 600 ₸ (96% от собранных 285 000 ₸) на ACC0105 через +12 мин",
+          "points": 46
+        },
+        {
+          "code": "ATM_WITHDRAWAL",
+          "text": "Канал вывода ATM сразу после сбора средств от 4 отправителей",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история счёта ACC0126 (возраст 11 дн, n < 3 исходящих)",
+          "points": 20
+        }
+      ],
+      "case_id": "C02"
+    },
+    {
+      "id": "T000612",
+      "ts": "2025-11-18T14:22:00",
+      "sender": "ACC0094",
+      "receiver": "ACC0109",
+      "amount": 145000,
+      "channel": "card",
+      "city": "Astana",
+      "sender_age_days": 620,
+      "risk_score": 63,
+      "risk_level": "medium",
+      "reasons": [
+        {
+          "code": "IMPOSSIBLE_TRAVEL",
+          "text": "Невозможное перемещение: операции в Almaty и Astana (~970 км) с интервалом 28 мин",
+          "points": 48
+        },
+        {
+          "code": "UNUSUAL_CITY",
+          "text": "Нет типичной истории операций счёта ACC0094 в городе Astana",
+          "points": 15
+        }
+      ],
+      "case_id": null
+    }
+  ],
+  "accounts": [
+    {
+      "id": "ACC0217",
+      "risk_score": 18,
+      "risk_level": "low",
+      "role": "origin",
+      "ui_role": "victim",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 900000,
+      "age_days": 412,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "POSSIBLE_PAYER",
+          "text": "Отправитель средств (900 000 ₸) в начале цепочки C01; требуется уточнение, не является ли владелец вероятной жертвой",
+          "points": 18
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0223",
+      "risk_score": 98,
+      "risk_level": "high",
+      "role": "distributor",
+      "ui_role": "transit",
+      "in_tx": 1,
+      "out_tx": 3,
+      "in_sum": 900000,
+      "out_sum": 873000,
+      "age_days": 6,
+      "short_history": true,
+      "reasons": [
+        {
+          "code": "DIAMOND_DISTRIBUTOR",
+          "text": "Распределил 873 000 ₸ (97% от входа 900 000 ₸) на 3 счёта за 14 мин",
+          "points": 45
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Транзитное поведение с минимальным остатком на счёте",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Новый счёт (возраст 6 дн, короткая история n < 3); сравнение с общими порогами p95/p99",
+          "points": 23
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0228",
+      "risk_score": 94,
+      "risk_level": "high",
+      "role": "mule",
+      "ui_role": "transit",
+      "in_tx": 1,
+      "out_tx": 1,
+      "in_sum": 295000,
+      "out_sum": 286000,
+      "age_days": 4,
+      "short_history": true,
+      "reasons": [
+        {
+          "code": "DIAMOND_TRANSIT",
+          "text": "Промежуточный узел ромба C01: передал 286 000 ₸ (97%) на ACC0137 через +14 мин",
+          "points": 45
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3, возраст 4 дн): нет личной медианы, сравнение с p95/p99",
+          "points": 29
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Синхронный вывод с двумя другими транзитными счетами",
+          "points": 20
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0229",
+      "risk_score": 94,
+      "risk_level": "high",
+      "role": "mule",
+      "ui_role": "transit",
+      "in_tx": 1,
+      "out_tx": 1,
+      "in_sum": 290000,
+      "out_sum": 281000,
+      "age_days": 5,
+      "short_history": true,
+      "reasons": [
+        {
+          "code": "DIAMOND_TRANSIT",
+          "text": "Промежуточный узел ромба C01: передал 281 000 ₸ (97%) на ACC0137 через +15 мин",
+          "points": 45
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3, возраст 5 дн): нет личной медианы, сравнение с p95/p99",
+          "points": 29
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Синхронный вывод с двумя другими транзитными счетами",
+          "points": 20
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0231",
+      "risk_score": 95,
+      "risk_level": "high",
+      "role": "mule",
+      "ui_role": "transit",
+      "in_tx": 1,
+      "out_tx": 1,
+      "in_sum": 288000,
+      "out_sum": 279000,
+      "age_days": 3,
+      "short_history": true,
+      "reasons": [
+        {
+          "code": "DIAMOND_TRANSIT",
+          "text": "Промежуточный узел ромба C01: передал 279 000 ₸ (97%) на ACC0137 через +15 мин (ATM)",
+          "points": 46
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история (n < 3, возраст 3 дн): нет личной медианы, сравнение с p95/p99",
+          "points": 29
+        },
+        {
+          "code": "FAST_PASS_THROUGH",
+          "text": "Синхронный вывод с двумя другими транзитными счетами",
+          "points": 20
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0137",
+      "risk_score": 98,
+      "risk_level": "high",
+      "role": "sink",
+      "ui_role": "sink",
+      "in_tx": 3,
+      "out_tx": 0,
+      "in_sum": 846000,
+      "out_sum": 0,
+      "age_days": 28,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "DIAMOND_SINK",
+          "text": "Конечная точка сбора схемы C01: получено 846 000 ₸ от 3 новых счетов за 6 мин",
+          "points": 50
+        },
+        {
+          "code": "HIGH_RETENTION_INFLOW",
+          "text": "Собрано 94% от исходного перевода 900 000 ₸ через транзитные узлы",
+          "points": 28
+        },
+        {
+          "code": "ATM_CHANNEL_LINK",
+          "text": "Часть поступлений связана с каналом ATM в другом городе (Astana)",
+          "points": 20
+        }
+      ],
+      "case_ids": [
+        "C01"
+      ]
+    },
+    {
+      "id": "ACC0041",
+      "risk_score": 14,
+      "risk_level": "low",
+      "role": "payer",
+      "ui_role": "victim",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 72000,
+      "age_days": 380,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "POSSIBLE_PAYER",
+          "text": "Один из 4 отправителей в эпизоде C02 (72 000 ₸ на ACC0126); роль — вероятная жертва / плательщик",
+          "points": 14
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0058",
+      "risk_score": 12,
+      "risk_level": "low",
+      "role": "payer",
+      "ui_role": "victim",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 68000,
+      "age_days": 295,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "POSSIBLE_PAYER",
+          "text": "Один из 4 отправителей в эпизоде C02 (68 000 ₸ на ACC0126); роль — вероятная жертва / плательщик",
+          "points": 12
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0073",
+      "risk_score": 15,
+      "risk_level": "low",
+      "role": "payer",
+      "ui_role": "victim",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 75000,
+      "age_days": 510,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "POSSIBLE_PAYER",
+          "text": "Один из 4 отправителей в эпизоде C02 (75 000 ₸ на ACC0126); роль — вероятная жертва / плательщик",
+          "points": 15
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0089",
+      "risk_score": 16,
+      "risk_level": "low",
+      "role": "payer",
+      "ui_role": "victim",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 70000,
+      "age_days": 190,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "POSSIBLE_PAYER",
+          "text": "Один из 4 отправителей в эпизоде C02 (70 000 ₸ на ACC0126); роль — вероятная жертва / плательщик",
+          "points": 16
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0126",
+      "risk_score": 96,
+      "risk_level": "high",
+      "role": "collector",
+      "ui_role": "sink",
+      "in_tx": 4,
+      "out_tx": 1,
+      "in_sum": 285000,
+      "out_sum": 273600,
+      "age_days": 11,
+      "short_history": true,
+      "reasons": [
+        {
+          "code": "COLLECTOR_HUB",
+          "text": "Собрал 285 000 ₸ от 4 разных счетов за 26 мин и сбросил 273 600 ₸ (96%) через +12 мин",
+          "points": 46
+        },
+        {
+          "code": "RAPID_CASHOUT",
+          "text": "Быстрый вывод собранной суммы на ACC0105 через канал ATM",
+          "points": 30
+        },
+        {
+          "code": "SHORT_HISTORY_P95",
+          "text": "Короткая история исходящих операций (n < 3, возраст 11 дн)",
+          "points": 20
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0105",
+      "risk_score": 92,
+      "risk_level": "high",
+      "role": "cashout",
+      "ui_role": "sink",
+      "in_tx": 1,
+      "out_tx": 0,
+      "in_sum": 273600,
+      "out_sum": 0,
+      "age_days": 19,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "COLLECTOR_SINK",
+          "text": "Получатель сброса 273 600 ₸ от сборщика ACC0126 в эпизоде C02",
+          "points": 52
+        },
+        {
+          "code": "ATM_WITHDRAWAL",
+          "text": "Поступление связано с каналом ATM через +12 мин после сбора",
+          "points": 40
+        }
+      ],
+      "case_ids": [
+        "C02"
+      ]
+    },
+    {
+      "id": "ACC0094",
+      "risk_score": 63,
+      "risk_level": "medium",
+      "role": "regular",
+      "ui_role": "neutral",
+      "in_tx": 1,
+      "out_tx": 3,
+      "in_sum": 480000,
+      "out_sum": 4363500,
+      "age_days": 620,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "IMPOSSIBLE_TRAVEL",
+          "text": "Единичный эпизод невозможного перемещения (Almaty → Astana за 28 мин, 145 000 ₸)",
+          "points": 48
+        },
+        {
+          "code": "SALARY_AND_MERCHANT_HISTORY",
+          "text": "Регулярное зарплатное зачисление и крупная покупка 4 200 000 ₸ у мерчанта без сетевых связей",
+          "points": 15
+        }
+      ],
+      "case_ids": []
+    },
+    {
+      "id": "ACC0109",
+      "risk_score": 5,
+      "risk_level": "low",
+      "role": "merchant",
+      "ui_role": "neutral",
+      "in_tx": 3,
+      "out_tx": 0,
+      "in_sum": 4363500,
+      "out_sum": 0,
+      "age_days": 1120,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "MERCHANT_PROFILE",
+          "text": "Профиль торговой точки (POS/card, стабильные поступления, низкий риск)",
+          "points": 5
+        }
+      ],
+      "case_ids": []
+    },
+    {
+      "id": "ACC0010",
+      "risk_score": 4,
+      "risk_level": "low",
+      "role": "payroll",
+      "ui_role": "neutral",
+      "in_tx": 0,
+      "out_tx": 1,
+      "in_sum": 0,
+      "out_sum": 480000,
+      "age_days": 950,
+      "short_history": false,
+      "reasons": [
+        {
+          "code": "SALARY_SOURCE",
+          "text": "Зарплатный отправитель с регулярным графиком выплат (низкий риск)",
+          "points": 4
+        }
+      ],
+      "case_ids": []
+    }
+  ],
+  "warnings": [],
+  "graphs": {
+    "C01": {
+      "kind": "case",
+      "case_id": "C01",
+      "focus": "ACC0137",
+      "layout": "diamond",
+      "depth": 1,
+      "nodes": [
+        {
+          "id": "ACC0217",
+          "role": "victim",
+          "risk_score": 18,
+          "risk_level": "low",
+          "age_days": 412,
+          "short_history": false,
+          "x": 0.12,
+          "y": 0.5
+        },
+        {
+          "id": "ACC0223",
+          "role": "transit",
+          "risk_score": 98,
+          "risk_level": "high",
+          "age_days": 6,
+          "short_history": true,
+          "x": 0.36,
+          "y": 0.5
+        },
+        {
+          "id": "ACC0228",
+          "role": "transit",
+          "risk_score": 94,
+          "risk_level": "high",
+          "age_days": 4,
+          "short_history": true,
+          "x": 0.62,
+          "y": 0.2
+        },
+        {
+          "id": "ACC0229",
+          "role": "transit",
+          "risk_score": 94,
+          "risk_level": "high",
+          "age_days": 5,
+          "short_history": true,
+          "x": 0.62,
+          "y": 0.5
+        },
+        {
+          "id": "ACC0231",
+          "role": "transit",
+          "risk_score": 95,
+          "risk_level": "high",
+          "age_days": 3,
+          "short_history": true,
+          "x": 0.62,
+          "y": 0.8
+        },
+        {
+          "id": "ACC0137",
+          "role": "sink",
+          "risk_score": 98,
+          "risk_level": "high",
+          "age_days": 28,
+          "short_history": false,
+          "x": 0.88,
+          "y": 0.5
+        }
+      ],
+      "edges": [
+        {
+          "id": "E_C01_1",
+          "source": "ACC0217",
+          "target": "ACC0223",
+          "tx_ids": [
+            "T000401"
+          ],
+          "count": 1,
+          "amount": 900000,
+          "ts": "2025-11-10T21:10:00",
+          "channel": "mobile",
+          "risk_score": 94,
+          "risk_level": "high",
+          "step": 1,
+          "delta_min": null,
+          "pass_pct": null
+        },
+        {
+          "id": "E_C01_2",
+          "source": "ACC0223",
+          "target": "ACC0228",
+          "tx_ids": [
+            "T000402"
+          ],
+          "count": 1,
+          "amount": 295000,
+          "ts": "2025-11-10T21:19:00",
+          "channel": "mobile",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 2,
+          "delta_min": 9,
+          "pass_pct": 33
+        },
+        {
+          "id": "E_C01_3",
+          "source": "ACC0223",
+          "target": "ACC0229",
+          "tx_ids": [
+            "T000403"
+          ],
+          "count": 1,
+          "amount": 290000,
+          "ts": "2025-11-10T21:21:00",
+          "channel": "mobile",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 3,
+          "delta_min": 11,
+          "pass_pct": 32
+        },
+        {
+          "id": "E_C01_4",
+          "source": "ACC0223",
+          "target": "ACC0231",
+          "tx_ids": [
+            "T000404"
+          ],
+          "count": 1,
+          "amount": 288000,
+          "ts": "2025-11-10T21:24:00",
+          "channel": "mobile",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 4,
+          "delta_min": 14,
+          "pass_pct": 32
+        },
+        {
+          "id": "E_C01_5",
+          "source": "ACC0228",
+          "target": "ACC0137",
+          "tx_ids": [
+            "T000405"
+          ],
+          "count": 1,
+          "amount": 286000,
+          "ts": "2025-11-10T21:33:00",
+          "channel": "mobile",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 5,
+          "delta_min": 14,
+          "pass_pct": 97
+        },
+        {
+          "id": "E_C01_6",
+          "source": "ACC0229",
+          "target": "ACC0137",
+          "tx_ids": [
+            "T000406"
+          ],
+          "count": 1,
+          "amount": 281000,
+          "ts": "2025-11-10T21:36:00",
+          "channel": "mobile",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 6,
+          "delta_min": 15,
+          "pass_pct": 97
+        },
+        {
+          "id": "E_C01_7",
+          "source": "ACC0231",
+          "target": "ACC0137",
+          "tx_ids": [
+            "T000407"
+          ],
+          "count": 1,
+          "amount": 279000,
+          "ts": "2025-11-10T21:39:00",
+          "channel": "atm",
+          "risk_score": 98,
+          "risk_level": "high",
+          "step": 7,
+          "delta_min": 15,
+          "pass_pct": 97
+        }
+      ],
+      "steps": [
+        {
+          "step": 1,
+          "edge_id": "E_C01_1",
+          "caption": "Шаг 1: ACC0217 → ACC0223 · 900 000 ₸ · 21:10 · mobile"
+        },
+        {
+          "step": 2,
+          "edge_id": "E_C01_2",
+          "caption": "Шаг 2: ACC0223 → ACC0228 · 295 000 ₸ · через 9 мин · 33% полученной суммы · mobile"
+        },
+        {
+          "step": 3,
+          "edge_id": "E_C01_3",
+          "caption": "Шаг 3: ACC0223 → ACC0229 · 290 000 ₸ · через 11 мин · 32% полученной суммы · mobile"
+        },
+        {
+          "step": 4,
+          "edge_id": "E_C01_4",
+          "caption": "Шаг 4: ACC0223 → ACC0231 · 288 000 ₸ · через 14 мин · 32% полученной суммы · mobile"
+        },
+        {
+          "step": 5,
+          "edge_id": "E_C01_5",
+          "caption": "Шаг 5: ACC0228 → ACC0137 · 286 000 ₸ · через 14 мин · 97% полученной суммы · mobile"
+        },
+        {
+          "step": 6,
+          "edge_id": "E_C01_6",
+          "caption": "Шаг 6: ACC0229 → ACC0137 · 281 000 ₸ · через 15 мин · 97% полученной суммы · mobile"
+        },
+        {
+          "step": 7,
+          "edge_id": "E_C01_7",
+          "caption": "Шаг 7: ACC0231 → ACC0137 · 279 000 ₸ · через 15 мин · 97% полученной суммы · atm"
+        }
+      ],
+      "hidden_nodes": 0
+    },
+    "C02": {
+      "kind": "case",
+      "case_id": "C02",
+      "focus": "ACC0126",
+      "layout": "collector",
+      "depth": 1,
+      "nodes": [
+        {
+          "id": "ACC0041",
+          "role": "victim",
+          "risk_score": 14,
+          "risk_level": "low",
+          "age_days": 380,
+          "short_history": false,
+          "x": 0.15,
+          "y": 0.17
+        },
+        {
+          "id": "ACC0058",
+          "role": "victim",
+          "risk_score": 12,
+          "risk_level": "low",
+          "age_days": 295,
+          "short_history": false,
+          "x": 0.15,
+          "y": 0.39
+        },
+        {
+          "id": "ACC0073",
+          "role": "victim",
+          "risk_score": 15,
+          "risk_level": "low",
+          "age_days": 510,
+          "short_history": false,
+          "x": 0.15,
+          "y": 0.61
+        },
+        {
+          "id": "ACC0089",
+          "role": "victim",
+          "risk_score": 16,
+          "risk_level": "low",
+          "age_days": 190,
+          "short_history": false,
+          "x": 0.15,
+          "y": 0.83
+        },
+        {
+          "id": "ACC0126",
+          "role": "sink",
+          "risk_score": 96,
+          "risk_level": "high",
+          "age_days": 11,
+          "short_history": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "id": "ACC0105",
+          "role": "sink",
+          "risk_score": 92,
+          "risk_level": "high",
+          "age_days": 19,
+          "short_history": false,
+          "x": 0.85,
+          "y": 0.5
+        }
+      ],
+      "edges": [
+        {
+          "id": "E_C02_1",
+          "source": "ACC0041",
+          "target": "ACC0126",
+          "tx_ids": [
+            "T000511"
+          ],
+          "count": 1,
+          "amount": 72000,
+          "ts": "2025-11-14T18:05:00",
+          "channel": "mobile",
+          "risk_score": 72,
+          "risk_level": "high",
+          "step": 1,
+          "delta_min": null,
+          "pass_pct": null
+        },
+        {
+          "id": "E_C02_2",
+          "source": "ACC0058",
+          "target": "ACC0126",
+          "tx_ids": [
+            "T000512"
+          ],
+          "count": 1,
+          "amount": 68000,
+          "ts": "2025-11-14T18:14:00",
+          "channel": "mobile",
+          "risk_score": 72,
+          "risk_level": "high",
+          "step": 2,
+          "delta_min": 9,
+          "pass_pct": null
+        },
+        {
+          "id": "E_C02_3",
+          "source": "ACC0073",
+          "target": "ACC0126",
+          "tx_ids": [
+            "T000513"
+          ],
+          "count": 1,
+          "amount": 75000,
+          "ts": "2025-11-14T18:22:00",
+          "channel": "web",
+          "risk_score": 72,
+          "risk_level": "high",
+          "step": 3,
+          "delta_min": 8,
+          "pass_pct": null
+        },
+        {
+          "id": "E_C02_4",
+          "source": "ACC0089",
+          "target": "ACC0126",
+          "tx_ids": [
+            "T000514"
+          ],
+          "count": 1,
+          "amount": 70000,
+          "ts": "2025-11-14T18:31:00",
+          "channel": "mobile",
+          "risk_score": 72,
+          "risk_level": "high",
+          "step": 4,
+          "delta_min": 9,
+          "pass_pct": null
+        },
+        {
+          "id": "E_C02_5",
+          "source": "ACC0126",
+          "target": "ACC0105",
+          "tx_ids": [
+            "T000515"
+          ],
+          "count": 1,
+          "amount": 273600,
+          "ts": "2025-11-14T18:43:00",
+          "channel": "atm",
+          "risk_score": 96,
+          "risk_level": "high",
+          "step": 5,
+          "delta_min": 12,
+          "pass_pct": 96
+        }
+      ],
+      "steps": [
+        {
+          "step": 1,
+          "edge_id": "E_C02_1",
+          "caption": "Шаг 1: ACC0041 → ACC0126 · 72 000 ₸ · 18:05 · mobile"
+        },
+        {
+          "step": 2,
+          "edge_id": "E_C02_2",
+          "caption": "Шаг 2: ACC0058 → ACC0126 · 68 000 ₸ · через 9 мин · mobile"
+        },
+        {
+          "step": 3,
+          "edge_id": "E_C02_3",
+          "caption": "Шаг 3: ACC0073 → ACC0126 · 75 000 ₸ · через 8 мин · web"
+        },
+        {
+          "step": 4,
+          "edge_id": "E_C02_4",
+          "caption": "Шаг 4: ACC0089 → ACC0126 · 70 000 ₸ · через 9 мин · mobile"
+        },
+        {
+          "step": 5,
+          "edge_id": "E_C02_5",
+          "caption": "Шаг 5: ACC0126 → ACC0105 · 273 600 ₸ · через 12 мин · 96% собранной суммы · atm"
+        }
+      ],
+      "hidden_nodes": 0
+    }
+  },
+  "drafts": {
+    "C01": {
+      "source": "template",
+      "draft": {
+        "summary": "Выявлены признаки схемы ромб-распределения на 900 000 ₸: средства от A1 прошли через распределитель A2 и 3 транзитных счёта (A3–A5) на точку сбора A6 за 29 мин. Ситуация требует приоритетной проверки аналитиком L1.",
+        "facts": [
+          "Исходный перевод 900 000 ₸ поступил на счёт A2 с короткой историей (возраст 6 дн) и через 9–14 мин был разделён на 3 части (295 000 ₸, 290 000 ₸, 288 000 ₸).",
+          "Все 3 транзитных счёта (A3–A5, возраст 3–5 дн, n < 3) перевели по 97% полученных средств на единый счёт A6 в течение 14–15 мин.",
+          "На конечном счёте A6 аккумулировано 846 000 ₸ (94% исходной суммы), при этом последний шаг прошёл через канал ATM."
+        ],
+        "unknowns": [
+          "Назначение платежей и возможная договорная или бытовая связь между владельцами счетов A1–A6.",
+          "Данные KYC, подтверждающие реальных бенефициаров счетов A2–A6.",
+          "Наличие обращений или претензий от владельца счёта A1 (возможного плательщика).",
+          "Сведения об устройствах, IP-адресах и геопозиции сессий в момент переводов."
+        ],
+        "next_steps": [
+          "Проверить профиль KYC и ранее зафиксированные операции счетов A6 и A2.",
+          "Уточнить наличие обращений от владельца счёта A1 и подтвердить добровольность исходного перевода.",
+          "Запросить технические признаки сессий (устройства, IP) для проверки возможного общего управления счетами A2–A5."
+        ]
+      },
+      "sent_features": [
+        {
+          "key": "Тип схемы",
+          "value": "Ромб-распределение (diamond)"
+        },
+        {
+          "key": "Роли узлов",
+          "value": "A1 (источник) → A2 (транзит) → A3, A4, A5 (транзит) → A6 (точка сбора)"
+        },
+        {
+          "key": "Вход / выход",
+          "value": "900 000 ₸ → 846 000 ₸ (94%)"
+        },
+        {
+          "key": "Длительность",
+          "value": "29 мин (7 операций)"
+        },
+        {
+          "key": "Короткая история",
+          "value": "A2, A3, A4, A5 (n < 3, сравнение с p95/p99)"
+        }
+      ]
+    },
+    "C02": {
+      "source": "template",
+      "draft": {
+        "summary": "Обнаружены признаки схемы сборщика: счёт A5 получил 4 перевода от разных отправителей (A1–A4) на общую сумму 285 000 ₸ за 26 мин, после чего перевёл 273 600 ₸ (96%) на A6. Эпизод требует проверки аналитиком L1.",
+        "facts": [
+          "На счёт A5 (возраст 11 дн, короткая история n < 3) поступили 4 перевода от разных счетов на суммы от 68 000 ₸ до 75 000 ₸ в интервале 18:05–18:31.",
+          "Через 12 мин после последнего поступления 273 600 ₸ (96% собранной суммы) переведены на счёт A6 с использованием канала ATM.",
+          "Суммарная длительность эпизода составила 38 мин, итоговая оценка риска — 96/100."
+        ],
+        "unknowns": [
+          "Является ли сбор совместной оплатой, благотворительным сбором или иной легитимной операцией.",
+          "Данные KYC владельцев счетов A5 и A6 и их возможная связь с отправителями A1–A4.",
+          "Наличие обращений от счетов-отправителей A1–A4 о несанкционированных или спорных переводах.",
+          "История операций счетов A5 и A6 за пределами анализируемого периода."
+        ],
+        "next_steps": [
+          "Проверить назначение платежей и наличие признаков группового сбора или коммерческой деятельности у A5.",
+          "Изучить профиль KYC и смежные переводы счетов A5 и A6 на графе 2-го шага.",
+          "Проверить обращения клиентов по счетам A1–A4 и технические параметры сессий."
+        ]
+      },
+      "sent_features": [
+        {
+          "key": "Тип схемы",
+          "value": "Сборщик (collector)"
+        },
+        {
+          "key": "Роли узлов",
+          "value": "A1–A4 (возможные плательщики) → A5 (сборщик) → A6 (точка вывода)"
+        },
+        {
+          "key": "Вход / выход",
+          "value": "285 000 ₸ → 273 600 ₸ (96%)"
+        },
+        {
+          "key": "Длительность",
+          "value": "38 мин (5 операций)"
+        },
+        {
+          "key": "Каналы",
+          "value": "mobile, web, atm"
+        }
+      ]
+    }
+  }
+}

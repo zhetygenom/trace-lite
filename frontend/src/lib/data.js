@@ -1,0 +1,650 @@
+const DEMO_TIMEOUT_MS = 2500;
+const MAX_EGO_NODES_PER_RING = 20;
+const REVIEW_STORAGE_PREFIX = "trace:review:";
+
+const graphCache = new Map();
+
+function scoreToLevel(score) {
+  const n = Number(score) || 0;
+  if (n >= 70) return "high";
+  if (n >= 40) return "medium";
+  return "low";
+}
+
+async function parseErrorResponse(res) {
+  let payload;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+  const err = payload && typeof payload === "object" && payload.error ? payload.error : payload;
+  if (err && typeof err === "object") {
+    return {
+      code: err.code || `HTTP_${res.status}`,
+      message: err.message || `Ошибка сервера (HTTP ${res.status})`,
+      missing: Array.isArray(err.missing) ? err.missing : [],
+      found: Array.isArray(err.found) ? err.found : [],
+      row_errors: Array.isArray(err.row_errors) ? err.row_errors : [],
+      status: res.status,
+    };
+  }
+  return {
+    code: `HTTP_${res.status}`,
+    message: `Ошибка сервера (HTTP ${res.status})`,
+    missing: [],
+    found: [],
+    row_errors: [],
+    status: res.status,
+  };
+}
+
+/**
+ * Загружает демо-набор: сначала GET /api/demo (таймаут 2500 мс),
+ * при сетевой ошибке, таймауте или 5xx — офлайн-фолбэк /demo_bundle.json.
+ */
+export async function loadDemo() {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), DEMO_TIMEOUT_MS);
+
+  try {
+    const res = await fetch("/api/demo", {
+      method: "GET",
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { ...data, mode: "api" };
+    }
+    if (res.status < 500) {
+      throw await parseErrorResponse(res);
+    }
+  } catch (err) {
+    if (err && typeof err === "object" && err.status && err.status < 500) {
+      throw err;
+    }
+  } finally {
+    clearTimeout(timerId);
+  }
+
+  const fallbackRes = await fetch("/demo_bundle.json", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!fallbackRes.ok) {
+    throw {
+      code: "OFFLINE_BUNDLE_MISSING",
+      message: "Не удалось загрузить локальный демо-файл (/demo_bundle.json).",
+      missing: [],
+      found: [],
+      row_errors: [],
+      status: fallbackRes.status,
+    };
+  }
+  const offlineData = await fallbackRes.json();
+  return { ...offlineData, mode: "offline" };
+}
+
+/**
+ * Загружает пользовательский CSV через POST /api/upload.
+ * При HTTP 4xx/5xx бросает структурированный объект ошибки.
+ * В офлайн-режиме (нет сети) бросает { code: "OFFLINE", message: ... }.
+ */
+export async function uploadCsv(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  let res;
+  try {
+    res = await fetch("/api/upload", {
+      method: "POST",
+      body: formData,
+    });
+  } catch {
+    throw {
+      code: "OFFLINE",
+      message: "Для загрузки нового CSV нужен запущенный backend (см. README)",
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  return { ...data, mode: "api" };
+}
+
+function clampCoord(v) {
+  return Math.round(Math.min(0.92, Math.max(0.08, v)) * 10000) / 10000;
+}
+
+function buildOfflineEgoGraph(account, depth, bundle) {
+  const clampedDepth = depth === 2 ? 2 : 1;
+  const transactions = Array.isArray(bundle?.transactions) ? bundle.transactions : [];
+  const accountsList = Array.isArray(bundle?.accounts) ? bundle.accounts : [];
+
+  const accountMap = new Map();
+  for (const acc of accountsList) {
+    if (acc && acc.id) accountMap.set(acc.id, acc);
+  }
+
+  const getAccInfo = (id) => {
+    const acc = accountMap.get(id);
+    const riskScore = acc?.risk_score ?? 0;
+    return {
+      id,
+      role: acc?.ui_role || "neutral",
+      risk_score: riskScore,
+      risk_level: acc?.risk_level || scoreToLevel(riskScore),
+      age_days: acc?.age_days ?? 0,
+      short_history: Boolean(acc?.short_history),
+    };
+  };
+
+  // Кольцо 1: непосредственные соседи фокуса
+  const ring1Volume = new Map();
+  for (const tx of transactions) {
+    if (tx.sender === account && tx.receiver && tx.receiver !== account) {
+      ring1Volume.set(tx.receiver, (ring1Volume.get(tx.receiver) || 0) + (Number(tx.amount) || 0));
+    } else if (tx.receiver === account && tx.sender && tx.sender !== account) {
+      ring1Volume.set(tx.sender, (ring1Volume.get(tx.sender) || 0) + (Number(tx.amount) || 0));
+    }
+  }
+
+  const sortByRiskThenVolume = (volumeMap) =>
+    Array.from(volumeMap.keys()).sort((a, b) => {
+      const riskDiff = (accountMap.get(b)?.risk_score ?? 0) - (accountMap.get(a)?.risk_score ?? 0);
+      if (riskDiff !== 0) return riskDiff;
+      const volDiff = (volumeMap.get(b) || 0) - (volumeMap.get(a) || 0);
+      if (volDiff !== 0) return volDiff;
+      return a.localeCompare(b);
+    });
+
+  const ring1All = sortByRiskThenVolume(ring1Volume);
+  const ring1Kept = ring1All.slice(0, MAX_EGO_NODES_PER_RING);
+  const hiddenRing1 = Math.max(0, ring1All.length - ring1Kept.length);
+  const ring1Set = new Set(ring1Kept);
+
+  // Кольцо 2: соседи узлов кольца 1
+  let ring2Kept = [];
+  let hiddenRing2 = 0;
+  if (clampedDepth === 2 && ring1Kept.length > 0) {
+    const ring2Volume = new Map();
+    for (const tx of transactions) {
+      const sIn1 = ring1Set.has(tx.sender);
+      const rIn1 = ring1Set.has(tx.receiver);
+      if (sIn1 && tx.receiver && tx.receiver !== account && !ring1Set.has(tx.receiver)) {
+        ring2Volume.set(tx.receiver, (ring2Volume.get(tx.receiver) || 0) + (Number(tx.amount) || 0));
+      } else if (rIn1 && tx.sender && tx.sender !== account && !ring1Set.has(tx.sender)) {
+        ring2Volume.set(tx.sender, (ring2Volume.get(tx.sender) || 0) + (Number(tx.amount) || 0));
+      }
+    }
+    const ring2All = sortByRiskThenVolume(ring2Volume);
+    ring2Kept = ring2All.slice(0, MAX_EGO_NODES_PER_RING);
+    hiddenRing2 = Math.max(0, ring2All.length - ring2Kept.length);
+  }
+
+  const keptIds = new Set([account, ...ring1Kept, ...ring2Kept]);
+
+  // Круговая раскладка x, y ∈ [0.08..0.92]
+  const nodes = [{ ...getAccInfo(account), x: 0.5, y: 0.5 }];
+
+  const hasRing2 = ring2Kept.length > 0;
+  const r1 = hasRing2 ? 0.23 : 0.36;
+  const r2 = 0.41;
+
+  ring1Kept.forEach((id, idx) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * idx) / ring1Kept.length;
+    nodes.push({
+      ...getAccInfo(id),
+      x: clampCoord(0.5 + r1 * Math.cos(angle)),
+      y: clampCoord(0.5 + r1 * Math.sin(angle)),
+    });
+  });
+
+  ring2Kept.forEach((id, idx) => {
+    const offset = ring2Kept.length > 0 ? Math.PI / ring2Kept.length : 0;
+    const angle = -Math.PI / 2 + offset + (2 * Math.PI * idx) / ring2Kept.length;
+    nodes.push({
+      ...getAccInfo(id),
+      x: clampCoord(0.5 + r2 * Math.cos(angle)),
+      y: clampCoord(0.5 + r2 * Math.sin(angle)),
+    });
+  });
+
+  // Агрегация направленных рёбер между видимыми узлами
+  const edgeGroups = new Map();
+  for (const tx of transactions) {
+    if (!keptIds.has(tx.sender) || !keptIds.has(tx.receiver)) continue;
+    const key = `${tx.sender}->${tx.receiver}`;
+    if (!edgeGroups.has(key)) {
+      edgeGroups.set(key, []);
+    }
+    edgeGroups.get(key).push(tx);
+  }
+
+  const edges = [];
+  for (const [key, txs] of edgeGroups.entries()) {
+    const sorted = [...txs].sort((a, b) => String(a.ts || "").localeCompare(String(b.ts || "")));
+    let totalAmount = 0;
+    let maxRisk = 0;
+    let dominantChannel = sorted[0]?.channel || "";
+    const txIds = [];
+
+    for (const tx of sorted) {
+      txIds.push(tx.id);
+      totalAmount += Number(tx.amount) || 0;
+      const score = Number(tx.risk_score) || 0;
+      if (score >= maxRisk) {
+        maxRisk = score;
+        dominantChannel = tx.channel || dominantChannel;
+      }
+    }
+
+    edges.push({
+      id: key,
+      source: sorted[0].sender,
+      target: sorted[0].receiver,
+      tx_ids: txIds,
+      count: sorted.length,
+      amount: Math.round(totalAmount),
+      ts: sorted[0].ts || "",
+      channel: dominantChannel,
+      risk_score: maxRisk,
+      risk_level: scoreToLevel(maxRisk),
+      step: null,
+      delta_min: null,
+      pass_pct: null,
+    });
+  }
+
+  return {
+    kind: "account",
+    case_id: null,
+    focus: account,
+    layout: "ego",
+    depth: clampedDepth,
+    nodes,
+    edges,
+    steps: [],
+    hidden_nodes: hiddenRing1 + hiddenRing2,
+  };
+}
+
+/**
+ * Получает граф дела или ego-граф счёта.
+ * В режиме "api" кеширует ответы в Map; в режиме "offline" использует bundle.graphs или строит ego-граф на клиенте.
+ */
+export async function fetchGraph({ datasetId, caseId, account, depth = 1, bundle } = {}) {
+  const dsId = datasetId ?? bundle?.dataset_id ?? "";
+  const isOffline = bundle?.mode === "offline";
+  const cacheKey = `${dsId}|${caseId || ""}|${account || ""}|${depth}`;
+
+  if (graphCache.has(cacheKey)) {
+    return graphCache.get(cacheKey);
+  }
+
+  if (isOffline) {
+    let graph = null;
+    if (caseId) {
+      graph = bundle?.graphs?.[caseId] ?? null;
+    } else if (account) {
+      graph = buildOfflineEgoGraph(account, depth, bundle);
+    }
+    if (graph) {
+      graphCache.set(cacheKey, graph);
+    }
+    return graph;
+  }
+
+  const params = new URLSearchParams();
+  if (dsId) params.set("dataset_id", dsId);
+  if (caseId) {
+    params.set("case_id", caseId);
+  } else if (account) {
+    params.set("account", account);
+    params.set("depth", String(depth));
+  }
+
+  let res;
+  try {
+    res = await fetch(`/api/graph?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+  } catch {
+    if (bundle) {
+      const fallback = caseId
+        ? bundle.graphs?.[caseId] ?? null
+        : account
+          ? buildOfflineEgoGraph(account, depth, bundle)
+          : null;
+      if (fallback) {
+        graphCache.set(cacheKey, fallback);
+        return fallback;
+      }
+    }
+    throw {
+      code: "OFFLINE",
+      message: "Не удалось получить граф: сервер недоступен.",
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  graphCache.set(cacheKey, data);
+  return data;
+}
+
+function buildTemplateExplain({ caseId, account, bundle }) {
+  const baseUnknowns = [
+    "Назначение платежей и экономическое основание переводов отсутствуют в выгрузке.",
+    "Данные KYC, родственные или договорные связи между владельцами счетов системе неизвестны.",
+    "История операций счетов за пределами рассматриваемого периода не представлена.",
+    "Сведения об устройствах, IP-адресах и геопозиции сессий не входят в набор данных.",
+  ];
+
+  if (caseId) {
+    const c = (bundle?.cases || []).find((item) => item.id === caseId);
+    if (c) {
+      const facts = [
+        `Зафиксировано ${c.n_tx} связанных операций на входящую сумму ${formatAmount(c.total_in)} и исходящую ${formatAmount(c.total_out)} (доля передачи ${formatPercent(c.retention_pct)}).`,
+        `Общая длительность эпизода составляет ${formatDuration(c.duration_min)}; задействовано ${c.accounts?.length || 0} счетов.`,
+        ...(c.top_reasons || []).slice(0, 3).map((r) => `${r.text} (+${r.points} баллов).`),
+      ];
+
+      const sentFeatures = [
+        { key: "Тип схемы", value: c.title || c.type },
+        { key: "Число операций", value: String(c.n_tx) },
+        { key: "Входящая сумма", value: formatAmount(c.total_in) },
+        { key: "Исходящая сумма", value: formatAmount(c.total_out) },
+        { key: "Доля передачи", value: formatPercent(c.retention_pct) },
+        { key: "Длительность", value: formatDuration(c.duration_min) },
+        { key: "Участники (обезличено)", value: (c.accounts || []).map((_, i) => `A${i + 1}`).join(", ") },
+      ];
+
+      return {
+        source: "template",
+        draft: {
+          summary: `Обнаружены признаки схемы «${c.title || c.type}» с оценкой риска ${c.score}/100. Требуется проверка аналитиком L1.`,
+          facts,
+          unknowns: baseUnknowns,
+          next_steps: [
+            "Запросить у смежного подразделения данные KYC и историю контрагентов по ключевым узлам схемы.",
+            "Проверить назначение платежей и наличие возможных обращений от счетов-отправителей.",
+            "Сопоставить устройства, IP-адреса и каналы подтверждения операций за период эпизода.",
+          ],
+        },
+        sent_features: sentFeatures,
+      };
+    }
+  }
+
+  if (account) {
+    const acc = (bundle?.accounts || []).find((item) => item.id === account);
+    const facts = acc
+      ? [
+          `Оценка риска счёта: ${acc.risk_score}/100 (${riskLevelLabel(acc.risk_level)}), наблюдаемая роль: ${roleLabel(acc.ui_role)}.`,
+          `Входящие: ${acc.in_tx} оп. на ${formatAmount(acc.in_sum)}; исходящие: ${acc.out_tx} оп. на ${formatAmount(acc.out_sum)}.`,
+          ...(acc.reasons || []).slice(0, 2).map((r) => `${r.text} (+${r.points} баллов).`),
+        ]
+      : ["Операции по выбранному счёту требуют ручного сопоставления с контекстом."];
+
+    return {
+      source: "template",
+      draft: {
+        summary: `Сформирован черновик обзора активности счёта (роль: ${roleLabel(acc?.ui_role)}). Признаки носят индикативный характер и требуют проверки.`,
+        facts,
+        unknowns: baseUnknowns,
+        next_steps: [
+          "Изучить связанные переводы на графе счёта (1–2 шага) и оценить регулярность контрагентов.",
+          "Проверить профиль клиента (KYC) и сопоставить обороты с типичной активностью за прошлые периоды.",
+          "Уточнить назначение наиболее крупных операций и наличие подтверждающих документов.",
+        ],
+      },
+      sent_features: [
+        { key: "Счёт (обезличено)", value: "A1" },
+        { key: "Роль", value: roleLabel(acc?.ui_role) },
+        { key: "Риск", value: `${acc?.risk_score ?? 0}/100` },
+        { key: "Входящие / исходящие", value: `${acc?.in_tx ?? 0} / ${acc?.out_tx ?? 0}` },
+      ],
+    };
+  }
+
+  return {
+    source: "template",
+    draft: {
+      summary: "Сформирован базовый черновик справки для аналитика L1. Требуется дополнительная проверка контекста.",
+      facts: ["Подробные признаки объекта доступны в карточке дела и таблице операций."],
+      unknowns: baseUnknowns,
+      next_steps: [
+        "Проверить детали операций и роли участников в схеме.",
+        "Запросить дополнительные данные KYC и историю за смежные периоды.",
+      ],
+    },
+    sent_features: [],
+  };
+}
+
+/**
+ * Получает черновик справки (POST /api/explain в API-режиме,
+ * в офлайн-режиме — bundle.drafts[caseId] или шаблонный черновик).
+ */
+export async function fetchExplain({ datasetId, caseId, account, bundle } = {}) {
+  const dsId = datasetId ?? bundle?.dataset_id ?? "";
+  const isOffline = bundle?.mode === "offline";
+
+  if (isOffline) {
+    if (caseId && bundle?.drafts?.[caseId]) {
+      return bundle.drafts[caseId];
+    }
+    return buildTemplateExplain({ caseId, account, bundle });
+  }
+
+  const body = caseId
+    ? { dataset_id: dsId, case_id: caseId }
+    : { dataset_id: dsId, account };
+
+  let res;
+  try {
+    res = await fetch("/api/explain", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    if (caseId && bundle?.drafts?.[caseId]) {
+      return bundle.drafts[caseId];
+    }
+    return buildTemplateExplain({ caseId, account, bundle });
+  }
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  return res.json();
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildResultsCsvBlob(bundle) {
+  const rows = ["transaction_id,risk_score"];
+  const transactions = Array.isArray(bundle?.transactions) ? bundle.transactions : [];
+  for (const tx of transactions) {
+    rows.push(`${tx.id},${tx.risk_score}`);
+  }
+  return new Blob([`${rows.join("\n")}\n`], { type: "text/csv;charset=utf-8" });
+}
+
+/**
+ * Скачивает results.csv: в режиме "api" через GET /api/results.csv?dataset_id=...,
+ * в режиме "offline" формирует CSV на клиенте строго в порядке bundle.transactions.
+ */
+export async function downloadResultsCsv(bundle) {
+  if (!bundle) return;
+
+  if (bundle.mode !== "offline" && bundle.dataset_id) {
+    try {
+      const res = await fetch(
+        `/api/results.csv?dataset_id=${encodeURIComponent(bundle.dataset_id)}`,
+        { method: "GET" }
+      );
+      if (res.ok) {
+        const blob = await res.blob();
+        triggerBlobDownload(blob, "results.csv");
+        return;
+      }
+      if (res.status < 500) {
+        throw await parseErrorResponse(res);
+      }
+    } catch (err) {
+      if (err && typeof err === "object" && err.status && err.status < 500) {
+        throw err;
+      }
+    }
+  }
+
+  const blob = buildResultsCsvBlob(bundle);
+  triggerBlobDownload(blob, "results.csv");
+}
+
+// === Ревью аналитика в localStorage ===
+
+export function loadReviews(datasetId) {
+  if (!datasetId) return {};
+  try {
+    const raw = window.localStorage.getItem(`${REVIEW_STORAGE_PREFIX}${datasetId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveReview(datasetId, targetId, { status, note = "" } = {}) {
+  if (!datasetId || !targetId) return {};
+  const reviews = loadReviews(datasetId);
+  const cleanNote = typeof note === "string" ? note : "";
+
+  if ((status === null || status === undefined) && !cleanNote) {
+    delete reviews[targetId];
+  } else {
+    reviews[targetId] = {
+      status: status ?? null,
+      note: cleanNote,
+      ts: new Date().toISOString(),
+    };
+  }
+
+  try {
+    window.localStorage.setItem(`${REVIEW_STORAGE_PREFIX}${datasetId}`, JSON.stringify(reviews));
+  } catch {
+    // Игнорируем ошибку квоты или недоступности localStorage
+  }
+  return reviews;
+}
+
+// === Форматтеры по §1.2 (ru-RU) ===
+
+const intFormatter = new Intl.NumberFormat("ru-RU", {
+  maximumFractionDigits: 0,
+});
+
+const oneDecimalFormatter = new Intl.NumberFormat("ru-RU", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+function normalizeSpaces(str) {
+  return str.replace(/[\u00A0\u202F]/g, " ");
+}
+
+export function formatAmount(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "0 ₸";
+  return `${normalizeSpaces(intFormatter.format(Math.round(num)))} ₸`;
+}
+
+export function formatCompactAmount(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "0 ₸";
+  if (Math.abs(num) >= 1_000_000) {
+    const millions = num / 1_000_000;
+    return `${normalizeSpaces(oneDecimalFormatter.format(millions))} млн ₸`;
+  }
+  return formatAmount(num);
+}
+
+export function formatDuration(min) {
+  const num = Number(min);
+  if (min === null || min === undefined || !Number.isFinite(num)) return "—";
+  if (Math.abs(num) >= 60) {
+    const hours = num / 60;
+    return `${normalizeSpaces(oneDecimalFormatter.format(hours))} ч`;
+  }
+  return `+${Math.round(num)} мин`;
+}
+
+export function formatPercent(p) {
+  const num = Number(p);
+  if (p === null || p === undefined || !Number.isFinite(num)) return "0%";
+  return `${Math.round(num)}%`;
+}
+
+export function formatDateShort(isoOrTs) {
+  if (!isoOrTs) return "—";
+  const date = isoOrTs instanceof Date ? isoOrTs : new Date(isoOrTs);
+  if (Number.isNaN(date.getTime())) return String(isoOrTs);
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mi = String(date.getMinutes()).padStart(2, "0");
+  return `${dd}.${mm} ${hh}:${mi}`;
+}
+
+export function riskLevelLabel(level) {
+  const normalized = String(level || "").toLowerCase();
+  if (normalized === "low") return "Низкий";
+  if (normalized === "medium") return "Средний";
+  if (normalized === "high") return "Высокий";
+  return level || "—";
+}
+
+export function roleLabel(uiRole) {
+  switch (uiRole) {
+    case "victim":
+      return "Возможный плательщик / вероятная жертва";
+    case "transit":
+      return "Транзитный посредник";
+    case "sink":
+      return "Точка сбора / вывода — приоритет проверки";
+    case "neutral":
+    default:
+      return "Обычный счёт";
+  }
+}

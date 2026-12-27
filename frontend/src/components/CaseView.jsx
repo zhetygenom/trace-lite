@@ -1,0 +1,1172 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Diamond,
+  FileText,
+  Flag,
+  GitCommitHorizontal,
+  HelpCircle,
+  Layers,
+  Merge,
+  MoonStar,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+  X,
+} from "lucide-react";
+import {
+  AccordionItem,
+  Alert,
+  Button,
+  Card,
+  ReviewChip,
+  RiskBadge,
+  RiskRuler,
+  RoleChip,
+  ShortHistoryBadge,
+  SkeletonBlock,
+} from "./ui";
+import { GraphCanvas } from "./GraphCanvas";
+import { fetchExplain, fetchGraph, formatAmount, formatDuration } from "../lib/data";
+
+const CASE_TYPES = [
+  { key: "diamond", label: "Ромб", Icon: Diamond },
+  { key: "collector", label: "Сборщик", Icon: Merge },
+  { key: "chain", label: "Цепочка", Icon: GitCommitHorizontal },
+  { key: "cycle", label: "Цикл", Icon: RefreshCw },
+  { key: "night_burst", label: "Ночная серия", Icon: MoonStar },
+  { key: "structuring", label: "Дробление", Icon: Layers },
+];
+
+const CASE_TYPE_MAP = Object.fromEntries(CASE_TYPES.map((t) => [t.key, t]));
+
+const PATTERN_MECHANICS = {
+  diamond:
+    "Средства расщепляются на несколько промежуточных счетов и почти одновременно собираются обратно на одном узле. Одиночные пороговые правила такое дробление пропускают — паттерн виден только на графе.",
+  collector:
+    "На один счёт поступают переводы от множества разных отправителей с последующим быстрым выводом основной доли. Система отдельно помечает вероятных плательщиков, чтобы не путать их со сборщиком.",
+  chain:
+    "Последовательная передача средств через цепочку транзитных счетов с уменьшением суммы на 2–6% на каждом шаге — характерный след комиссии посредников.",
+  cycle:
+    "Замкнутый круговой возврат средств к исходному счёту. Часто проходит через давно открытые счета, поэтому эвристика «новый счёт» его не видит.",
+  night_burst:
+    "Серия исходящих переводов в ночное окно на разных получателей за короткий интервал — проверяется вместе с другими поведенческими сигналами.",
+  structuring:
+    "Несколько переводов суммами чуть ниже круглых порогов (например, 49 000–49 900 ₸) за короткое время между связанными счетами.",
+};
+
+function cx(...parts) {
+  return parts.filter(Boolean).join(" ");
+}
+
+function resolveRiskLevel(score, level) {
+  if (level === "high" || level === "medium" || level === "low") return level;
+  const n = Number(score);
+  if (Number.isFinite(n)) {
+    if (n >= 70) return "high";
+    if (n >= 40) return "medium";
+  }
+  return "low";
+}
+
+function getRiskLeftBorder(level) {
+  if (level === "high") return "border-l-[#E5484D]";
+  if (level === "medium") return "border-l-[#F5A623]";
+  return "border-l-[#30A46C]";
+}
+
+function getRiskBarFill(level) {
+  if (level === "high") return "bg-[#E5484D]";
+  if (level === "medium") return "bg-[#F5A623]";
+  return "bg-[#30A46C]";
+}
+
+function formatCasePath(accounts) {
+  if (!Array.isArray(accounts) || accounts.length === 0) return "—";
+  if (accounts.length === 1) return accounts[0];
+  if (accounts.length === 2) return `${accounts[0]} → ${accounts[1]}`;
+  return `${accounts[0]} → … → ${accounts[accounts.length - 1]}`;
+}
+
+function hasAtmChannel(channels) {
+  if (!Array.isArray(channels)) return false;
+  return channels.some((ch) => String(ch || "").toLowerCase() === "atm");
+}
+
+function buildDraftPlainText(activeCase, explain) {
+  if (!explain?.draft) return "";
+  const { summary, facts = [], unknowns = [], next_steps = [] } = explain.draft;
+  const lines = [
+    "ЧЕРНОВИК ДЛЯ L1-АНАЛИТИКА — не является выводом",
+    activeCase ? `Дело ${activeCase.id}: ${activeCase.title} (${activeCase.score}/100)` : "",
+    "",
+    "Кратко:",
+    summary || "",
+    "",
+    "Наблюдаемые факты:",
+    ...facts.map((f) => `- ${f}`),
+    "",
+    "Чего система не знает / чего не хватает для вывода:",
+    ...unknowns.map((u) => `- ${u}`),
+    "",
+    "Что проверить дальше:",
+    ...next_steps.map((s) => `- ${s}`),
+  ];
+  return lines.join("\n").trim();
+}
+
+export function CaseView({
+  bundle,
+  selectedCaseId,
+  onSelectCase,
+  reviews = {},
+  onSaveReview,
+  onOpenAccount,
+  onOpenTx,
+  onOpenMediumTx,
+}) {
+  const bundleCases = bundle?.cases;
+  const bundleAccounts = bundle?.accounts;
+  const bundleTransactions = bundle?.transactions;
+
+  const cases = useMemo(
+    () => (Array.isArray(bundleCases) ? bundleCases : []),
+    [bundleCases]
+  );
+
+  const accountMap = useMemo(() => {
+    const map = new Map();
+    const list = Array.isArray(bundleAccounts) ? bundleAccounts : [];
+    for (const acc of list) {
+      if (acc?.id) map.set(acc.id, acc);
+    }
+    return map;
+  }, [bundleAccounts]);
+
+  const txById = useMemo(() => {
+    const map = new Map();
+    const list = Array.isArray(bundleTransactions) ? bundleTransactions : [];
+    for (const tx of list) {
+      const key = tx?.id ?? tx?.tx_id;
+      if (key) map.set(key, tx);
+    }
+    return map;
+  }, [bundleTransactions]);
+
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [mobileOpen, setMobileOpen] = useState(Boolean(selectedCaseId));
+  const [mobileTab, setMobileTab] = useState("graph"); // "graph" | "analysis" | "participants"
+
+  // Граф выбранного дела
+  const [graphState, setGraphState] = useState({
+    caseId: null,
+    graph: null,
+    error: null,
+  });
+  const [selectedNodeState, setSelectedNodeState] = useState({
+    caseId: null,
+    node: null,
+  });
+
+  // Черновики справок по ID дела
+  const [explainByCase, setExplainByCase] = useState({});
+  const [explainLoadingCaseId, setExplainLoadingCaseId] = useState(null);
+  const [explainErrorState, setExplainErrorState] = useState({
+    caseId: null,
+    message: null,
+  });
+  const [copiedCaseId, setCopiedCaseId] = useState(null);
+
+  // Доступные типы схем в текущем наборе
+  const availableTypes = useMemo(() => {
+    const present = new Set(cases.map((c) => c.type).filter(Boolean));
+    return CASE_TYPES.filter((t) => present.has(t.key));
+  }, [cases]);
+
+  const activeFilter =
+    typeFilter === "all" || availableTypes.some((t) => t.key === typeFilter)
+      ? typeFilter
+      : "all";
+
+  const filteredCases = useMemo(() => {
+    if (activeFilter === "all") return cases;
+    return cases.filter((c) => c.type === activeFilter);
+  }, [cases, activeFilter]);
+
+  const activeCase = useMemo(() => {
+    if (cases.length === 0) return null;
+    if (selectedCaseId) {
+      const found = cases.find((c) => c.id === selectedCaseId);
+      if (found) return found;
+    }
+    return filteredCases[0] || cases[0];
+  }, [cases, filteredCases, selectedCaseId]);
+
+  const reviewedCount = useMemo(() => {
+    return cases.reduce((acc, c) => {
+      const st = reviews?.[c.id]?.status;
+      return acc + (st === "flagged" || st === "cleared" ? 1 : 0);
+    }, 0);
+  }, [cases, reviews]);
+
+  const reviewProgressPct =
+    cases.length > 0 ? Math.round((reviewedCount / cases.length) * 100) : 0;
+
+  // Ленивая подгрузка графа для выбранного дела
+  useEffect(() => {
+    if (!activeCase || !bundle) return undefined;
+    let cancelled = false;
+
+    fetchGraph({
+      datasetId: bundle.dataset_id,
+      caseId: activeCase.id,
+      bundle,
+    })
+      .then((graph) => {
+        if (cancelled) return;
+        setGraphState({
+          caseId: activeCase.id,
+          graph,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setGraphState({
+          caseId: activeCase.id,
+          graph: null,
+          error: err?.message || "Не удалось загрузить граф дела",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCase, bundle]);
+
+  const activeGraph =
+    activeCase && graphState.caseId === activeCase.id ? graphState.graph : null;
+  const graphLoading = Boolean(activeCase && graphState.caseId !== activeCase.id);
+  const graphError =
+    activeCase && graphState.caseId === activeCase.id ? graphState.error : null;
+  const selectedNode =
+    activeCase && selectedNodeState.caseId === activeCase.id
+      ? selectedNodeState.node
+      : null;
+
+  const handleSelectCase = (caseId) => {
+    onSelectCase?.(caseId);
+    setMobileOpen(true);
+    setMobileTab("graph");
+  };
+
+  // Участники активного дела
+  const participants = useMemo(() => {
+    if (!activeCase) return [];
+    const ids = Array.isArray(activeCase.accounts) ? activeCase.accounts : [];
+    return ids.map((id) => {
+      const acc = accountMap.get(id);
+      if (acc) return acc;
+      return {
+        id,
+        risk_score: 0,
+        risk_level: "low",
+        ui_role: "neutral",
+        short_history: false,
+      };
+    });
+  }, [activeCase, accountMap]);
+
+  const anyShortHistory = useMemo(
+    () => participants.some((acc) => acc.short_history === true),
+    [participants]
+  );
+
+  // Ревью активного дела
+  const activeReview = activeCase ? reviews?.[activeCase.id] || {} : {};
+  const activeStatus = activeReview.status ?? null;
+  const activeNote = activeReview.note ?? "";
+
+  const handleToggleStatus = (nextStatus) => {
+    if (!activeCase) return;
+    const resolved = activeStatus === nextStatus ? null : nextStatus;
+    onSaveReview?.(activeCase.id, { status: resolved, note: activeNote });
+  };
+
+  const handleNoteChange = (e) => {
+    if (!activeCase) return;
+    onSaveReview?.(activeCase.id, { status: activeStatus, note: e.target.value });
+  };
+
+  // Черновик справки
+  const activeExplain = activeCase ? explainByCase[activeCase.id] || null : null;
+  const explainLoading = Boolean(activeCase && explainLoadingCaseId === activeCase.id);
+  const explainError =
+    activeCase && explainErrorState.caseId === activeCase.id
+      ? explainErrorState.message
+      : null;
+  const copied = Boolean(activeCase && copiedCaseId === activeCase.id);
+
+  const handleGenerateExplain = async () => {
+    if (!activeCase || !bundle) return;
+    const targetCaseId = activeCase.id;
+    setExplainLoadingCaseId(targetCaseId);
+    setExplainErrorState({ caseId: targetCaseId, message: null });
+    setCopiedCaseId(null);
+    try {
+      const data = await fetchExplain({
+        datasetId: bundle.dataset_id,
+        caseId: targetCaseId,
+        bundle,
+      });
+      setExplainByCase((prev) => ({ ...prev, [targetCaseId]: data }));
+    } catch (err) {
+      setExplainErrorState({
+        caseId: targetCaseId,
+        message: err?.message || "Не удалось сформировать черновик справки",
+      });
+    } finally {
+      setExplainLoadingCaseId((prev) => (prev === targetCaseId ? null : prev));
+    }
+  };
+
+  const handleCopyDraft = async () => {
+    if (!activeCase) return;
+    const text = buildDraftPlainText(activeCase, activeExplain);
+    if (!text) return;
+    const targetCaseId = activeCase.id;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCaseId(targetCaseId);
+      setTimeout(() => {
+        setCopiedCaseId((prev) => (prev === targetCaseId ? null : prev));
+      }, 2000);
+    } catch {
+      // Игнорируем ошибку доступа к буферу обмена
+    }
+  };
+
+  const mediumTxCount = Number(bundle?.summary?.tx_levels?.medium) || 0;
+  const guard = bundle?.summary?.guard || null;
+
+  // Пустое состояние — нет подозрительных схем
+  if (cases.length === 0) {
+    return (
+      <div className="space-y-4">
+        <Alert variant="success" title="Подозрительных схем не найдено">
+          Подозрительных схем не найдено. Это не гарантия отсутствия мошенничества — см.
+          ограничения.
+        </Alert>
+
+        {mediumTxCount > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenMediumTx?.()}
+            className="w-full sm:w-auto inline-flex items-center gap-2 rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/10 px-4 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-colors duration-150 cursor-pointer"
+          >
+            <span>
+              Также {mediumTxCount} операций среднего риска (невозможное перемещение) → открыть в
+              Транзакциях
+            </span>
+          </button>
+        )}
+
+        {guard && (
+          <Card className="p-4 max-w-md">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+              <ShieldCheck
+                className="w-4 h-4 text-[#30A46C] shrink-0"
+                aria-hidden="true"
+              />
+              <span>Защита от ложных тревог</span>
+            </div>
+            <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
+              <li>{guard.salary_tx} зарплат — 0 тревог</li>
+              <li>{guard.merchants} магазинов — 0 тревог</li>
+              <li>Групповой сбор ({guard.group_tx} оп.) — 0 тревог</li>
+              <li>Крупная покупка {formatAmount(guard.max_safe_amount)} — низкий риск</li>
+            </ul>
+          </Card>
+        )}
+      </div>
+    );
+  }
+
+  // Данные для правой панели
+  const activeLevel = activeCase
+    ? resolveRiskLevel(activeCase.score, activeCase.risk_level ?? activeCase.level)
+    : "low";
+  const activeScore = activeCase
+    ? Math.min(100, Math.max(0, Math.round(Number(activeCase.score) || 0)))
+    : 0;
+  const isHighRiskCase = activeLevel === "high" || activeScore >= 70;
+  const activeCaseKey = activeCase?.case_id ?? activeCase?.id ?? "empty";
+  const topReasons = Array.isArray(activeCase?.top_reasons) ? activeCase.top_reasons : [];
+  const totalPoints = topReasons.reduce((sum, r) => sum + (Number(r.points) || 0), 0);
+  const maxReasonPoints = Math.max(
+    1,
+    ...topReasons.map((r) => Math.max(0, Number(r.points) || 0))
+  );
+
+  // Секция графа + мини-плашка выбранного узла
+  const renderGraphSection = () => (
+    <div className="space-y-3">
+      {graphError && (
+        <Alert variant="error" title="Ошибка загрузки графа">
+          {graphError}
+        </Alert>
+      )}
+
+      <GraphCanvas
+        graph={activeGraph}
+        loading={graphLoading}
+        title={activeCase ? `${activeCase.id} · ${activeCase.title}` : "Граф дела"}
+        selectedNodeId={selectedNode?.id ?? null}
+        txById={txById}
+        onNodeClick={(node) =>
+          setSelectedNodeState({ caseId: activeCase?.id ?? null, node })
+        }
+        onEdgeClick={(edge) => {
+          const txId = edge?.tx_ids?.[0];
+          if (txId) onOpenTx?.(txId);
+        }}
+      />
+
+      {selectedNode && (
+        <Card className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-mono text-[13px] font-semibold text-[#111113] dark:text-[#F5F5F7]">
+              {selectedNode.id}
+            </span>
+            <RoleChip role={selectedNode.role || accountMap.get(selectedNode.id)?.ui_role} />
+            <RiskBadge
+              score={selectedNode.risk_score}
+              level={selectedNode.risk_level}
+            />
+            {selectedNode.short_history && <ShortHistoryBadge compact />}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline-primary"
+              size="sm"
+              onClick={() => onOpenAccount?.(selectedNode.id)}
+            >
+              Открыть граф счёта
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setSelectedNodeState({ caseId: null, node: null })}
+              aria-label="Скрыть карточку счёта"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+
+  // Секция 1: Заголовок + Шкала скора (RiskRuler)
+  const renderScoreSection = () => {
+    if (!activeCase) return null;
+    return (
+      <div
+        className={cx(
+          "p-4 sm:p-5 space-y-4 rounded-t-xl border-b transition-colors duration-150",
+          isHighRiskCase
+            ? "bg-[#E5484D]/[0.04] border-[#E5484D]/25 dark:bg-[#1C1013] dark:border-[#E5484D]/30"
+            : "bg-[#FAF9F6]/60 border-[#E7E5E4] dark:bg-[#1A1A1F]/40 dark:border-[#232329]"
+        )}
+      >
+        <div className="space-y-1">
+          <div className="text-xs font-mono text-[#78716C] dark:text-[#8E8E93]">
+            Дело {activeCase.id}
+          </div>
+          <h2 className="font-editorial text-xl font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug">
+            {activeCase.title}
+          </h2>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-1">
+            <span
+              className={cx(
+                "text-4xl font-semibold tabular-nums tracking-tight",
+                isHighRiskCase
+                  ? "text-[#E5484D]"
+                  : "text-[#111113] dark:text-[#F5F5F7]"
+              )}
+            >
+              {activeScore}
+            </span>
+            <span className="text-base text-[#78716C] dark:text-[#8E8E93] tabular-nums">
+              /100
+            </span>
+          </div>
+          <RiskBadge score={activeCase.score} level={activeLevel} />
+        </div>
+
+        <RiskRuler score={activeScore} threshold={70} />
+
+        {anyShortHistory && (
+          <div>
+            <ShortHistoryBadge />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // Секция 2: Почему сработало + Механика паттерна (Accordion)
+  const renderReasonsSection = () => {
+    const mechanicText = activeCase?.type ? PATTERN_MECHANICS[activeCase.type] : null;
+    return (
+    <>
+    <AccordionItem
+      title="Почему сработало"
+      defaultOpen
+      className="border-t-0"
+      badge={
+        <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
+          {totalPoints > 100
+            ? `${totalPoints} → 100`
+            : `${totalPoints} б.`}
+        </span>
+      }
+    >
+      <div className="space-y-3">
+
+      {topReasons.length === 0 ? (
+        <p className="text-xs text-[#78716C] dark:text-[#8E8E93]">
+          Подробная разбивка факторов недоступна.
+        </p>
+      ) : (
+        <ul className="space-y-2.5">
+          {topReasons.map((reason, idx) => {
+            const pts = Math.max(0, Number(reason.points) || 0);
+            const widthPct = Math.max(8, Math.round((pts / maxReasonPoints) * 100));
+            return (
+              <li key={reason.code || idx} className="space-y-1">
+                <div className="flex items-start justify-between gap-2 text-xs">
+                  <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
+                    {reason.text}
+                  </span>
+                  <span className="font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7] shrink-0">
+                    +{pts}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#F5F4F0] dark:bg-[#1A1A1F] overflow-hidden">
+                  <div
+                    className={cx("h-full rounded-full", getRiskBarFill(activeLevel))}
+                    style={{ width: `${widthPct}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      </div>
+    </AccordionItem>
+    {mechanicText && (
+      <AccordionItem title="Механика паттерна" defaultOpen={false}>
+        <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+          {mechanicText}
+        </p>
+      </AccordionItem>
+    )}
+    </>
+    );
+  };
+
+  // Секция 3: Решение аналитика
+  const renderReviewSection = () => (
+    <div className="p-4 sm:p-5 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7]">
+          Решение аналитика
+        </h3>
+        <ReviewChip status={activeStatus} />
+      </div>
+
+      <div className="flex items-center gap-1.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1A1A1F] border border-[#E7E5E4] dark:border-[#232329] px-2.5 py-1.5 text-xs text-[#57534E] dark:text-[#8E8E93]">
+        <ShieldOff className="w-3.5 h-3.5 shrink-0 text-[#78716C] dark:text-[#8E8E93]" aria-hidden="true" />
+        <span>Автоблокировка отключена — решение принимает аналитик</span>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant={activeStatus === "flagged" ? "secondary" : "crimson"}
+          icon={Flag}
+          aria-pressed={activeStatus === "flagged"}
+          onClick={() => handleToggleStatus("flagged")}
+          className={cx(
+            "flex-1 min-w-[180px] text-xs sm:text-sm px-3",
+            activeStatus === "flagged" &&
+              "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 hover:bg-[#E5484D]/15 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 dark:hover:bg-[#E5484D]/20 ring-1 ring-[#E5484D]/35"
+          )}
+        >
+          Отметить для проверки
+        </Button>
+        <Button
+          variant="secondary"
+          icon={CheckCircle2}
+          aria-pressed={activeStatus === "cleared"}
+          onClick={() => handleToggleStatus("cleared")}
+          className={cx(
+            "flex-1 min-w-[160px] text-xs sm:text-sm px-3",
+            activeStatus === "cleared" &&
+              "border-[#30A46C] text-emerald-700 bg-emerald-500/10 hover:bg-emerald-500/15 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 dark:hover:bg-[#30A46C]/20 ring-1 ring-[#30A46C]/35"
+          )}
+        >
+          Проверено: норма
+        </Button>
+      </div>
+
+      <div className="space-y-1">
+        <label
+          htmlFor={`case-note-${activeCase?.id}`}
+          className="block text-xs font-medium text-[#57534E] dark:text-[#8E8E93]"
+        >
+          Заметка аналитика
+        </label>
+        <textarea
+          id={`case-note-${activeCase?.id}`}
+          rows={3}
+          value={activeNote}
+          onChange={handleNoteChange}
+          placeholder="Комментарий по проверке, запрос в смежное подразделение…"
+          className="w-full rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] px-3 py-2 text-sm text-[#111113] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7] transition-colors duration-150"
+        />
+        <p className="text-xs text-[#78716C] dark:text-[#8E8E93]">
+          Хранится только в этом браузере
+        </p>
+      </div>
+    </div>
+  );
+
+  // Секция 4: Черновик справки (AI Explain)
+  const renderExplainSection = () => (
+    <div className="p-4 sm:p-5 border-t border-[#E7E5E4] dark:border-[#232329] space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7]">
+          Черновик справки
+        </h3>
+        {activeExplain?.source && (
+          <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+            {activeExplain.source === "llm" ? "ИИ-черновик" : "Шаблон"}
+          </span>
+        )}
+      </div>
+
+      <Button
+        variant="secondary"
+        icon={FileText}
+        disabled={explainLoading}
+        onClick={handleGenerateExplain}
+        className="w-full"
+      >
+        {explainLoading
+          ? "Формируем черновик…"
+          : activeExplain
+            ? "Обновить черновик"
+            : "Сформировать черновик"}
+      </Button>
+
+      {explainError && (
+        <Alert variant="error" title="Не удалось сформировать черновик">
+          {explainError}
+        </Alert>
+      )}
+
+      {explainLoading && !activeExplain && (
+        <div className="space-y-2">
+          <SkeletonBlock className="h-8 w-full" />
+          <SkeletonBlock className="h-24 w-full" />
+        </div>
+      )}
+
+      {activeExplain?.draft && (
+        <div className="rounded-xl border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-[#FAF9F6] dark:bg-[#0B0B0D]">
+          {/* Верхняя amber-плашка */}
+          <div className="px-3.5 py-2 bg-[#F5A623]/12 dark:bg-[#F5A623]/15 border-b border-[#F5A623]/30 text-[11px] font-semibold tracking-wide text-amber-800 dark:text-[#F5A623]">
+            ЧЕРНОВИК ДЛЯ L1-АНАЛИТИКА — не является выводом
+          </div>
+
+          <div className="p-3.5 space-y-3.5 text-sm text-[#57534E] dark:text-[#D1D1D6]">
+            {/* 1. Кратко */}
+            {activeExplain.draft.summary && (
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                  Кратко
+                </div>
+                <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                  {activeExplain.draft.summary}
+                </p>
+              </div>
+            )}
+
+            {/* 2. Наблюдаемые факты */}
+            {Array.isArray(activeExplain.draft.facts) &&
+              activeExplain.draft.facts.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                    Наблюдаемые факты
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
+                    {activeExplain.draft.facts.map((fact, idx) => (
+                      <li key={idx}>{fact}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {/* 3. Чего система не знает — ВСЕГДА виден, янтарный акцент #F5A623 */}
+            <div className="rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/[0.08] dark:bg-[#F5A623]/[0.09] dark:border-[#F5A623]/30 p-3 space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-1.5 text-xs font-semibold text-amber-900 dark:text-[#F5A623]">
+                  <HelpCircle
+                    className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>Чего система не знает / чего не хватает для вывода</span>
+                </div>
+                <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#F5A623]/15 text-amber-800 dark:text-[#F5A623]">
+                  L1-черновик
+                </span>
+              </div>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                {(Array.isArray(activeExplain.draft.unknowns) &&
+                activeExplain.draft.unknowns.length > 0
+                  ? activeExplain.draft.unknowns
+                  : [
+                      "Назначение платежей и экономическое основание переводов.",
+                      "Данные KYC и возможные связи между владельцами счетов.",
+                      "История операций вне рассматриваемого периода, устройства и IP.",
+                    ]
+                ).map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 4. Что проверить дальше */}
+            {Array.isArray(activeExplain.draft.next_steps) &&
+              activeExplain.draft.next_steps.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                    Что проверить дальше
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
+                    {activeExplain.draft.next_steps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+          </div>
+
+          {/* Подвал черновика */}
+          <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
+            <div className="flex items-center justify-between gap-2">
+              <span>В ИИ отправлены только обезличенные признаки</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={copied ? Check : Copy}
+                onClick={handleCopyDraft}
+                className="shrink-0"
+              >
+                {copied ? "Скопировано" : "Копировать"}
+              </Button>
+            </div>
+
+            {Array.isArray(activeExplain.sent_features) &&
+              activeExplain.sent_features.length > 0 && (
+                <details className="group">
+                  <summary className="cursor-pointer select-none font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors duration-150">
+                    Что отправлено
+                  </summary>
+                  <dl className="mt-2 space-y-1 border-t border-[#E7E5E4] dark:border-[#232329] pt-2">
+                    {activeExplain.sent_features.map((feat, idx) => (
+                      <div
+                        key={feat.key || idx}
+                        className="flex items-baseline justify-between gap-3 text-xs"
+                      >
+                        <dt className="text-[#78716C] dark:text-[#8E8E93]">{feat.key}</dt>
+                        <dd className="text-right font-medium text-[#111113] dark:text-[#F5F5F7] tabular-nums">
+                          {String(feat.value ?? "—")}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // Секция 5: Участники дела
+  const renderParticipantsSection = ({ borderTop = true } = {}) => (
+    <AccordionItem
+      title="Участники дела"
+      defaultOpen
+      className={!borderTop ? "border-t-0" : undefined}
+      badge={
+        <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
+          {participants.length}
+        </span>
+      }
+    >
+
+      <ul className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329]">
+        {participants.map((acc) => (
+          <li key={acc.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenAccount?.(acc.id)}
+                className="font-mono text-[13px] font-semibold text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] underline decoration-[#E7E5E4] dark:decoration-[#232329] underline-offset-4 hover:decoration-[#E5484D] transition-colors duration-150 cursor-pointer"
+              >
+                {acc.id}
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {acc.short_history && <ShortHistoryBadge compact />}
+                <RiskBadge score={acc.risk_score} level={acc.risk_level} />
+              </div>
+            </div>
+            <div>
+              <RoleChip role={acc.ui_role} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </AccordionItem>
+  );
+
+  // Левая колонка — очередь дел
+  const renderCaseListColumn = () => (
+    <aside
+      className={cx(
+        "w-full md:w-[320px] xl:w-[340px] shrink-0 space-y-3",
+        mobileOpen ? "hidden md:block" : "block"
+      )}
+    >
+      {/* Прогресс-бар */}
+      <Card className="p-3.5 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-medium text-[#111113] dark:text-[#F5F5F7] tabular-nums">
+            Просмотрено {reviewedCount} из {cases.length}
+          </span>
+          <span className="text-[#78716C] dark:text-[#8E8E93] tabular-nums">
+            {reviewProgressPct}%
+          </span>
+        </div>
+        <div className="h-1 w-full rounded-full bg-[#F5F4F0] dark:bg-[#1A1A1F] overflow-hidden">
+          <div
+            className="h-full bg-[#111113] dark:bg-[#F5F5F7] rounded-full transition-all duration-150"
+            style={{ width: `${reviewProgressPct}%` }}
+          />
+        </div>
+      </Card>
+
+      {/* Фильтры по типу схемы */}
+      {availableTypes.length > 1 && (
+        <div
+          role="group"
+          aria-label="Фильтр по типу схемы"
+          className="flex flex-wrap gap-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => setTypeFilter("all")}
+            aria-pressed={activeFilter === "all"}
+            className={cx(
+              "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums",
+              activeFilter === "all"
+                ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
+                : "bg-white text-[#57534E] border-[#E7E5E4] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:bg-[#1A1A1F]"
+            )}
+          >
+            Все ({cases.length})
+          </button>
+          {availableTypes.map((t) => {
+            const count = cases.filter((c) => c.type === t.key).length;
+            const active = activeFilter === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTypeFilter(t.key)}
+                aria-pressed={active}
+                className={cx(
+                  "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums",
+                  active
+                    ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
+                    : "bg-white text-[#57534E] border-[#E7E5E4] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:bg-[#1A1A1F]"
+                )}
+              >
+                {t.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Список карточек дел */}
+      <div className="space-y-2.5">
+        {filteredCases.map((c) => {
+          const isSelected = activeCase?.id === c.id;
+          const level = resolveRiskLevel(c.score, c.risk_level ?? c.level);
+          const TypeIcon = CASE_TYPE_MAP[c.type]?.Icon || GitCommitHorizontal;
+          const reviewStatus = reviews?.[c.id]?.status;
+          const showAtm = hasAtmChannel(c.channels);
+
+          return (
+            <Card
+              key={c.id}
+              onClick={() => handleSelectCase(c.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleSelectCase(c.id);
+                }
+              }}
+              className={cx(
+                "p-3.5 border-l-[3px] cursor-pointer transition-colors duration-150 hover:bg-[#FAF9F6] dark:hover:bg-[#1A1A1F]/70",
+                getRiskLeftBorder(level),
+                isSelected && "ring-2 ring-[#111113] dark:ring-[#F5F5F7]"
+              )}
+            >
+              {/* Строка 1: иконка + заголовок + RiskBadge */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <TypeIcon
+                    className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
+                    {c.title}
+                  </span>
+                </div>
+                <RiskBadge score={c.score} level={level} />
+              </div>
+
+              {/* Строка 2: путь моноширинным шрифтом */}
+              <div className="mt-1.5 font-mono text-[13px] text-[#57534E] dark:text-[#D1D1D6] truncate">
+                {formatCasePath(c.accounts)}
+              </div>
+
+              {/* Строка 3: чипы-метрики */}
+              <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                  {formatAmount(c.total_in)} → {formatAmount(c.total_out)}
+                </span>
+                <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                  {c.n_tx} оп.
+                </span>
+                <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                  {formatDuration(c.duration_min)}
+                </span>
+                {showAtm && (
+                  <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                    вывод: ATM
+                  </span>
+                )}
+              </div>
+
+              {/* Строка 4: главная причина */}
+              {c.top_reasons?.[0]?.text && (
+                <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93] line-clamp-1">
+                  {c.top_reasons[0].text}
+                </p>
+              )}
+
+              {/* Низ: ReviewChip */}
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <ReviewChip status={reviewStatus} />
+                <span className="font-mono text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                  {c.id}
+                </span>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Ссылка на операции среднего риска */}
+      {mediumTxCount > 0 && (
+        <button
+          type="button"
+          onClick={() => onOpenMediumTx?.()}
+          className="w-full rounded-xl border border-[#F5A623]/35 bg-[#F5A623]/10 px-3.5 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-colors duration-150 cursor-pointer"
+        >
+          Также {mediumTxCount} операций среднего риска (невозможное перемещение) → открыть в
+          Транзакциях
+        </button>
+      )}
+
+      {/* Карточка защиты от ложных тревог */}
+      {guard && (
+        <Card className="p-3.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+            <ShieldCheck
+              className="w-4 h-4 text-[#30A46C] shrink-0"
+              aria-hidden="true"
+            />
+            <span>Защита от ложных тревог</span>
+          </div>
+          <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
+            <li>{guard.salary_tx} зарплат — 0 тревог</li>
+            <li>{guard.merchants} магазинов — 0 тревог</li>
+            <li>Групповой сбор ({guard.group_tx} оп.) — 0 тревог</li>
+            <li>Крупная покупка {formatAmount(guard.max_safe_amount)} — низкий риск</li>
+          </ul>
+        </Card>
+      )}
+    </aside>
+  );
+
+  return (
+    <div className="flex flex-col md:flex-row gap-4 items-start">
+      {/* Левая колонка: список дел */}
+      {renderCaseListColumn()}
+
+      {/* Правая область: на mobile показывается только когда дело открыто */}
+      {activeCase && (
+        <div
+          key={activeCaseKey}
+          className={cx(
+            "flex-1 min-w-0 w-full animate-fade-up",
+            mobileOpen ? "block" : "hidden md:block"
+          )}
+        >
+          {/* Mobile: липкая шапка «← Дела» + заголовок + бейдж + подвкладки */}
+          <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 pt-2 pb-2.5 mb-3 bg-[#FAF9F6]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#E7E5E4] dark:border-[#232329] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] cursor-pointer shrink-0 transition-colors duration-150"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Дела</span>
+              </button>
+              <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
+                {activeCase.title}
+              </span>
+              <RiskBadge score={activeCase.score} level={activeLevel} />
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Разделы дела"
+              className="grid grid-cols-3 rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]"
+            >
+              {[
+                { key: "graph", label: "Граф" },
+                { key: "analysis", label: "Причины и ИИ" },
+                { key: "participants", label: "Участники" },
+              ].map((tab, idx) => {
+                const active = mobileTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileTab(tab.key)}
+                    className={cx(
+                      "min-h-[40px] px-2 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                      idx > 0 && "border-l border-[#E7E5E4] dark:border-[#232329]",
+                      active
+                        ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
+                        : "text-[#57534E] hover:bg-[#F5F4F0] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Mobile содержимое по подвкладкам */}
+          <div className="md:hidden space-y-4 pb-20">
+            {mobileTab === "graph" && renderGraphSection()}
+            {mobileTab === "analysis" && (
+              <Card className="overflow-hidden">
+                {renderScoreSection()}
+                {renderReasonsSection()}
+                <div className="border-t border-[#EAE6DF] dark:border-[#232329]">{renderReviewSection()}</div>
+                {renderExplainSection()}
+              </Card>
+            )}
+            {mobileTab === "participants" && (
+              <Card>{renderParticipantsSection({ borderTop: false })}</Card>
+            )}
+          </div>
+
+          {/* Mobile липкая нижняя панель с 2 кнопками ревью по 50% */}
+          <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 bg-white dark:bg-[#131316] border-t border-[#E7E5E4] dark:border-[#232329] p-2.5 grid grid-cols-2 gap-2">
+            <Button
+              variant={activeStatus === "flagged" ? "secondary" : "crimson"}
+              icon={Flag}
+              aria-pressed={activeStatus === "flagged"}
+              onClick={() => handleToggleStatus("flagged")}
+              className={cx(
+                "w-full min-h-[44px]",
+                activeStatus === "flagged" &&
+                  "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 ring-1 ring-[#E5484D]/35"
+              )}
+            >
+              На проверку
+            </Button>
+            <Button
+              variant="secondary"
+              icon={CheckCircle2}
+              aria-pressed={activeStatus === "cleared"}
+              onClick={() => handleToggleStatus("cleared")}
+              className={cx(
+                "w-full min-h-[44px]",
+                activeStatus === "cleared" &&
+                  "border-[#30A46C] text-emerald-700 bg-emerald-500/10 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 ring-1 ring-[#30A46C]/35"
+              )}
+            >
+              Норма
+            </Button>
+          </div>
+
+          {/* Desktop & Tablet: граф на всю ширину сверху + сбалансированная 2-колоночная сетка деталей снизу */}
+          <div className="hidden md:flex flex-col gap-4 w-full">
+            <div className="w-full min-w-0">{renderGraphSection()}</div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              <Card className="w-full overflow-hidden">
+                {renderScoreSection()}
+                {renderReasonsSection()}
+              </Card>
+
+              <Card className="w-full overflow-hidden">
+                {renderReviewSection()}
+                {renderExplainSection()}
+                {renderParticipantsSection()}
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
