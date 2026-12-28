@@ -1,4 +1,6 @@
 import { TransferCheck } from "./components/TransferCheck";
+import { FalsePositiveGuard } from "./components/FalsePositiveGuard";
+import { CryptoBridgeModal } from "./components/CryptoBridgeModal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -7,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Coins,
   CreditCard,
   Database,
   Download,
@@ -559,6 +562,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [calibratorOpen, setCalibratorOpen] = useState(false);
   const [riskThreshold, setRiskThreshold] = useState(70);
+  const [cryptoOpen, setCryptoOpen] = useState(false);
+  const [pilotTestState, setPilotTestState] = useState({ loading: false, result: null, ms: null, error: null });
 
   // Command Palette (⌘K / Ctrl+K)
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -1150,6 +1155,91 @@ export default function App() {
       .sort((a, b) => (Number(b.risk_score) || 0) - (Number(a.risk_score) || 0));
   }, [transactions, txSearch, txLevelFilter]);
 
+  // Поиск сообществ в графе (Connected Components среди подозрительных счетов)
+  const graphCommunities = useMemo(() => {
+    const riskyIds = new Set(
+      accounts.filter((a) => (Number(a.risk_score) || 0) >= 60).map((a) => a.id)
+    );
+    if (riskyIds.size === 0) return [];
+    const adj = new Map();
+    for (const id of riskyIds) adj.set(id, new Set());
+    for (const tx of transactions) {
+      if (riskyIds.has(tx.sender) && riskyIds.has(tx.receiver)) {
+        adj.get(tx.sender).add(tx.receiver);
+        adj.get(tx.receiver).add(tx.sender);
+      }
+    }
+    const visited = new Set();
+    const comps = [];
+    for (const id of riskyIds) {
+      if (visited.has(id)) continue;
+      const queue = [id];
+      const members = [];
+      visited.add(id);
+      while (queue.length) {
+        const cur = queue.shift();
+        members.push(cur);
+        for (const nb of adj.get(cur) || []) {
+          if (!visited.has(nb)) {
+            visited.add(nb);
+            queue.push(nb);
+          }
+        }
+      }
+      if (members.length >= 2) {
+        const caseIds = new Set();
+        let maxScore = 0;
+        for (const m of members) {
+          const acc = accountMap.get(m);
+          if (acc) {
+            maxScore = Math.max(maxScore, Number(acc.risk_score) || 0);
+            for (const cid of acc.case_ids || []) caseIds.add(cid);
+          }
+        }
+        comps.push({
+          id: `G${String(comps.length + 1).padStart(2, "0")}`,
+          members,
+          caseIds: [...caseIds].sort(),
+          maxScore,
+        });
+      }
+    }
+    return comps.sort((a, b) => b.members.length - a.members.length || b.maxScore - a.maxScore);
+  }, [accounts, transactions, accountMap]);
+
+  const runLivePilotEventTest = useCallback(async () => {
+    if (!bundle) return;
+    setPilotTestState({ loading: true, result: null, ms: null, error: null });
+    const t0 = performance.now();
+    const probeId = `PILOT_${Date.now().toString().slice(-6)}`;
+    const payload = {
+      transaction_id: probeId,
+      timestamp: "2026-11-29 03:14:00",
+      sender_account: "ACC0217",
+      receiver_account: "ACC0223",
+      amount: 890000,
+      channel: "mobile",
+      city: "Алматы",
+      sender_age_days: 7,
+    };
+    try {
+      const res = await fetch(
+        `/api/v1/events/transaction?dataset_id=${encodeURIComponent(bundle.dataset_id || "demo")}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      const ms = Math.round(performance.now() - t0);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      setPilotTestState({ loading: false, result: { ...data, transaction_id: probeId }, ms, error: null });
+    } catch (err) {
+      setPilotTestState({ loading: false, result: null, ms: null, error: err?.message || "API offline" });
+    }
+  }, [bundle]);
+
   // Фильтрация и сортировка по risk_score ↓ для таблицы Счетов
   const filteredAccounts = useMemo(() => {
     const q = accSearch.trim().toLowerCase();
@@ -1727,6 +1817,18 @@ export default function App() {
             {bundle && (
               <button
                 type="button"
+                onClick={() => setCryptoOpen(true)}
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#1A1918] dark:text-[#F5F5F7] hover:border-[#E5484D]/50 hover:text-[#E5484D] transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                title={lang === "en" ? "Blockchain module: Bank to USDT correlation" : lang === "kz" ? "Блокчейн-модуль: Банк ↔ USDT байланысы" : "Блокчейн-модуль: связь банковских счетов и USDT-кошельков"}
+              >
+                <Coins className="w-3.5 h-3.5 text-[#E5484D] shrink-0" aria-hidden="true" />
+                <span>{lang === "en" ? "Crypto Bridge" : lang === "kz" ? "Крипто-көпір" : "Крипто-мост"}</span>
+              </button>
+            )}
+
+            {bundle && (
+              <button
+                type="button"
                 onClick={() => exportShiftDossierHtml({ bundle, reviews, threshold: riskThreshold, lang })}
                 className="hidden md:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#1A1918] dark:text-[#F5F5F7] hover:border-[#E5484D]/50 hover:text-[#E5484D] transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
                 title={lang === "en" ? "Export printable L2 shift dossier (HTML/PDF)" : lang === "kz" ? "L2 ауысым досьесін экспорттау (HTML/PDF)" : "Скачать печатное досье смены для L2 (HTML/PDF)"}
@@ -1975,6 +2077,14 @@ export default function App() {
               />
             </section>
 
+            {/* Защита от ложных тревог (включена + просмотр удержанных переводов) */}
+            <FalsePositiveGuard
+              transactions={transactions}
+              accounts={accounts}
+              onOpenTx={handleOpenTx}
+              lang={lang}
+            />
+
             {/* Панель живого потока банка (реальное воспроизведение загруженных транзакций) */}
             {streamOpen && (
               <Card className="p-3.5 sm:p-4 space-y-3 border-[#EAE6DF] dark:border-[#232329] animate-fade-up">
@@ -2104,10 +2214,41 @@ export default function App() {
                 )}
 
                 {streamWebhookOpen && (
-                  <div className="rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] p-3 space-y-2 text-xs">
-                    <p className="text-[#57534E] dark:text-[#8E8E93] leading-relaxed">
-                      {t(lang, "stream.webhookHint")}
-                    </p>
+                  <div className="rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] p-3 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[#57534E] dark:text-[#8E8E93] leading-relaxed">
+                        {t(lang, "stream.webhookHint")} · <span className="font-mono text-[11px]">backend/kafka_consumer_example.py</span>
+                      </p>
+                      <Button
+                        variant="crimson"
+                        size="sm"
+                        icon={pilotTestState.loading ? undefined : Zap}
+                        disabled={pilotTestState.loading}
+                        onClick={runLivePilotEventTest}
+                      >
+                        {pilotTestState.loading && <Spinner className="w-3.5 h-3.5" />}
+                        {lang === "en" ? "Test live POST /api/v1/events/transaction" : "Проверить живой POST /api/v1/events/transaction"}
+                      </Button>
+                    </div>
+
+                    {pilotTestState.error && (
+                      <div className="rounded-md border border-[#E5484D]/30 bg-[#E5484D]/10 px-2.5 py-1.5 text-[11px] text-[#E5484D]">
+                        {pilotTestState.error}
+                      </div>
+                    )}
+
+                    {pilotTestState.result && (
+                      <div className="rounded-md border border-emerald-500/30 bg-emerald-500/[0.06] px-2.5 py-2 space-y-1 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-700 dark:text-[#30A46C]">
+                          <span>LIVE API OK · {pilotTestState.result.transaction_id} · score {pilotTestState.result.risk_score}/100 ({pilotTestState.result.suggested_action})</span>
+                          <span className="font-mono tabular-nums">{pilotTestState.ms} ms</span>
+                        </div>
+                        <div className="text-[#57534E] dark:text-[#D1D1D6]">
+                          {(pilotTestState.result.reasons || []).slice(0, 2).join(" · ")}
+                        </div>
+                      </div>
+                    )}
+
                     <pre className="overflow-x-auto rounded-md bg-white dark:bg-[#131316] border border-[#EAE6DF] dark:border-[#232329] p-2.5 font-mono text-[11px] text-[#1A1918] dark:text-[#D1D1D6]">
                       {JSON.stringify(
                         {
@@ -2336,6 +2477,50 @@ export default function App() {
                   </span>
                 </div>
 
+                {graphCommunities.length > 0 && (
+                  <Card className="p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
+                        <Network className="w-4 h-4 text-[#E5484D]" aria-hidden="true" />
+                        <span>
+                          {lang === "en"
+                            ? `Graph communities (connected components): ${graphCommunities.length} clusters`
+                            : lang === "kz"
+                              ? `Графтағы қауымдастықтар (байланысқан компоненттер): ${graphCommunities.length} кластер`
+                              : `Сообщества в графе (связные компоненты): ${graphCommunities.length} кластеров`}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                        {lang === "en" ? "Risk ≥ 60" : "Счета с риском ≥ 60"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {graphCommunities.slice(0, 8).map((comp) => (
+                        <button
+                          key={comp.id}
+                          type="button"
+                          onClick={() =>
+                            comp.caseIds[0]
+                              ? handleSelectCase(comp.caseIds[0])
+                              : handleOpenAccount(comp.members[0])
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] px-2.5 py-1.5 text-xs hover:border-[#E5484D]/50 transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono font-semibold text-[#E5484D]">{comp.id}</span>
+                          <span className="text-[#1A1918] dark:text-[#F5F5F7] tabular-nums">
+                            {comp.members.length} {lang === "en" ? "acc" : "сч."}
+                          </span>
+                          {comp.caseIds.length > 0 && (
+                            <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                              · {comp.caseIds.slice(0, 2).join(", ")}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </Card>
+                )}
+
                 {/* Фильтры Счетов */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
@@ -2468,6 +2653,20 @@ export default function App() {
               className="w-full justify-start"
             >
               {lang === "en" ? `What-If Threshold (≥ ${riskThreshold})` : lang === "kz" ? `What-If шегі (≥ ${riskThreshold})` : `Калибратор порога (≥ ${riskThreshold})`}
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={Coins}
+              disabled={!bundle}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setCryptoOpen(true);
+              }}
+              className="w-full justify-start"
+            >
+              {lang === "en" ? "Crypto Bridge (USDT)" : lang === "kz" ? "Крипто-көпір (USDT)" : "Крипто-мост (USDT)"}
             </Button>
 
             <Button
@@ -3338,6 +3537,16 @@ export default function App() {
           );
         })()}
       </Modal>
+
+      {/* Блокчейн-модуль: Банк <-> Крипто (USDT) */}
+      <CryptoBridgeModal
+        open={cryptoOpen}
+        onClose={() => setCryptoOpen(false)}
+        bundle={bundle}
+        onSelectCase={handleSelectCase}
+        onOpenAccount={handleOpenAccount}
+        lang={lang}
+      />
 
       {/* Модалка «О системе и ограничениях» */}
       <Modal

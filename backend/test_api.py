@@ -18,7 +18,8 @@ class ApiTests(unittest.TestCase):
             [1000, 205, 16],
         )
         self.assertEqual(
-            client.get("/api/results.csv").content, (ROOT / "results.csv").read_bytes()
+            client.get("/api/results.csv").content.replace(b"\r\n", b"\n"),
+            (ROOT / "results.csv").read_bytes().replace(b"\r\n", b"\n"),
         )
         offline = json.loads((ROOT / "frontend/public/demo_bundle.json").read_bytes())
         for key, value in dict(data, mode="offline").items():

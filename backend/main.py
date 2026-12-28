@@ -139,7 +139,10 @@ def upload(file: UploadFile):
     if not data.strip():
         return error("EMPTY_FILE", "Файл пуст")
     try:
-        text = data.decode("utf-8-sig").lstrip()
+        try:
+            text = data.decode("utf-8-sig").lstrip()
+        except UnicodeDecodeError:
+            text = data.decode("cp1251").lstrip()
         header = text.partition("\n")[0]
         reader = csv.reader(
             io.StringIO(text, newline=""),
@@ -269,3 +272,151 @@ def event(body: Transaction, dataset_id: str = "demo"):
         reasons=result["reasons"],
         suggested_action="review" if result["risk_score"] >= 70 else "monitor",
     )
+
+
+CRYPTO_DEMO = ROOT / "data/crypto_transfers.csv"
+KZT_PER_USDT = 495.0
+
+
+def _correlate_crypto(bundle, crypto_rows):
+    """Correlate bank sink / high-risk transactions with crypto USDT transfers."""
+    sink_targets = []
+    for c in bundle.get("cases", []):
+        sinks = set(c.get("sink_accounts") or [])
+        c_txs = [t for t in bundle["transactions"] if t.get("case_id") == c["id"]]
+        if not c_txs:
+            continue
+        last_tx = max(c_txs, key=lambda x: x["ts"])
+        sink_targets.append(
+            dict(
+                case_id=c["id"],
+                case_title=c["title"],
+                account=c["sink_accounts"][0] if c.get("sink_accounts") else last_tx["receiver"],
+                tx_id=last_tx["id"],
+                ts=last_tx["ts"],
+                amount_kzt=float(c.get("total_out") or last_tx["amount"]),
+                score=c["score"],
+                sinks=sinks,
+            )
+        )
+
+    def _parse_ts(raw):
+        clean = str(raw).strip().replace("T", " ")
+        if len(clean) == 16:
+            clean += ":00"
+        return datetime.strptime(clean[:19], "%Y-%m-%d %H:%M:%S")
+
+    links = []
+    wallet_hits = {}
+    for crow in crypto_rows:
+        try:
+            c_ts = _parse_ts(crow["timestamp"])
+            c_usdt = float(crow["amount_usdt"])
+        except (ValueError, KeyError):
+            continue
+        best = None
+        for tgt in sink_targets:
+            try:
+                b_ts = _parse_ts(tgt["ts"])
+            except ValueError:
+                continue
+            delta_min = (c_ts - b_ts).total_seconds() / 60.0
+            if not (0 <= delta_min <= 90):
+                continue
+            expected_usdt = tgt["amount_kzt"] / KZT_PER_USDT
+            diff_pct = abs(c_usdt - expected_usdt) / max(expected_usdt, 1.0)
+            if diff_pct > 0.12:
+                continue
+            conf = round(max(65.0, min(99.0, 99.0 - delta_min * 0.25 - diff_pct * 140.0)), 1)
+            if best is None or conf > best["confidence"]:
+                best = dict(
+                    case_id=tgt["case_id"],
+                    case_title=tgt["case_title"],
+                    bank_account=tgt["account"],
+                    bank_tx_id=tgt["tx_id"],
+                    bank_amount_kzt=tgt["amount_kzt"],
+                    bank_ts=tgt["ts"],
+                    tx_hash=crow.get("tx_hash", ""),
+                    wallet_from=crow.get("wallet_from", ""),
+                    wallet_to=crow.get("wallet_to", ""),
+                    amount_usdt=c_usdt,
+                    network=crow.get("network", "TRC20"),
+                    exchange_tag=crow.get("exchange_tag", ""),
+                    crypto_ts=crow["timestamp"],
+                    delta_min=round(delta_min, 1),
+                    implied_rate=round(tgt["amount_kzt"] / max(c_usdt, 0.01), 1),
+                    confidence=conf,
+                )
+        if best:
+            links.append(best)
+            w_to = best["wallet_to"]
+            if w_to:
+                wallet_hits.setdefault(w_to, []).append(best["case_id"])
+
+    shared_wallets = [
+        dict(wallet=w, cases=sorted(set(cids)), count=len(cids))
+        for w, cids in wallet_hits.items()
+        if len(set(cids)) >= 2
+    ]
+    links.sort(key=lambda x: -x["confidence"])
+    return dict(
+        total_crypto_tx=len(crypto_rows),
+        matched_links=len(links),
+        kzt_per_usdt_ref=KZT_PER_USDT,
+        shared_wallets=shared_wallets,
+        links=links,
+    )
+
+
+def _parse_crypto_csv(raw_bytes: bytes):
+    try:
+        text = raw_bytes.decode("utf-8-sig").lstrip()
+    except UnicodeDecodeError:
+        text = raw_bytes.decode("cp1251").lstrip()
+    header = text.partition("\n")[0]
+    reader = csv.DictReader(
+        io.StringIO(text, newline=""),
+        delimiter=";" if header.count(";") > header.count(",") else ",",
+    )
+    rows = []
+    for row in reader:
+        norm = {str(k).strip().lower(): str(v).strip() for k, v in row.items() if k}
+        wallet_to = norm.get("wallet_to") or norm.get("wallet") or norm.get("to_wallet") or ""
+        wallet_from = norm.get("wallet_from") or norm.get("from_wallet") or "OTC-P2P"
+        amount = norm.get("amount_usdt") or norm.get("amount") or ""
+        ts = norm.get("timestamp") or norm.get("time") or ""
+        if not (wallet_to and amount and ts):
+            continue
+        rows.append(
+            dict(
+                tx_hash=norm.get("tx_hash") or f"0x{len(rows)+1:04x}",
+                timestamp=ts,
+                wallet_from=wallet_from,
+                wallet_to=wallet_to,
+                amount_usdt=amount,
+                network=norm.get("network") or "TRC20",
+                exchange_tag=norm.get("exchange_tag") or "P2P",
+            )
+        )
+    return rows
+
+
+@app.get("/api/crypto/demo")
+def crypto_demo(dataset_id: str = "demo"):
+    bundle = dataset(dataset_id)[1]
+    if not CRYPTO_DEMO.is_file():
+        raise HTTPException(404, "Демо-файл крипто-переводов не найден")
+    rows = _parse_crypto_csv(CRYPTO_DEMO.read_bytes())
+    return dict(file_name="crypto_transfers.csv", **_correlate_crypto(bundle, rows))
+
+
+@app.post("/api/crypto/analyze")
+def crypto_analyze(file: UploadFile, dataset_id: str = "demo"):
+    bundle = dataset(dataset_id)[1]
+    data = file.file.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise HTTPException(413, "Лимит файла — 10 МБ")
+    rows = _parse_crypto_csv(data)
+    if not rows:
+        raise HTTPException(400, "В файле не найдены колонки timestamp, wallet_to (или wallet) и amount_usdt (или amount)")
+    return dict(file_name=file.filename or "crypto.csv", **_correlate_crypto(bundle, rows))

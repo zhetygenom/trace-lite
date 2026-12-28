@@ -88,7 +88,7 @@ def generate(features, lang, key, gemini):
         + json.dumps(features)
     )
     if gemini:
-        model = os.getenv("AI_MODEL", "gemini-2.5-flash")
+        model = os.getenv("AI_MODEL", "gemini-3.5-flash-lite")
         response = httpx.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             headers={"x-goog-api-key": key},
@@ -291,7 +291,7 @@ def ask_case(bundle, case_id, question, lang="ru"):
         )
         try:
             if gemini or not os.getenv("OPENAI_API_KEY"):
-                model = os.getenv("AI_MODEL", "gemini-2.5-flash")
+                model = os.getenv("AI_MODEL", "gemini-3.5-flash-lite")
                 response = httpx.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                     headers={"x-goog-api-key": key},

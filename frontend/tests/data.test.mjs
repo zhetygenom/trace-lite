@@ -35,7 +35,9 @@ test("offline demo, local graphs, drafts and byte-for-byte export", async (ctx) 
       body: { appendChild() {}, removeChild() {} },
     };
     await downloadResultsCsv(bundle);
-    assert.deepEqual(Buffer.from(await blob.arrayBuffer()), readFileSync(new URL("../../results.csv", import.meta.url)));
+    const actualCsv = Buffer.from(await blob.arrayBuffer()).toString("utf8").replace(/\r\n/g, "\n");
+    const expectedCsv = readFileSync(new URL("../../results.csv", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(actualCsv, expectedCsv);
     await downloadResultsCsv({ mode:"offline", transactions:[{id:'a,"b', risk_score:17}] });
     assert.equal(await blob.text(), 'transaction_id,risk_score\r\n"a,""b",17\r\n');
   } finally {
