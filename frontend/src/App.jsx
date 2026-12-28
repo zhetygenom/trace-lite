@@ -3,15 +3,21 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Banknote,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   CreditCard,
   Database,
   Download,
+  Flag,
   Globe,
   Info,
   MoreVertical,
   Network,
+  Pause,
+  Play,
+  Radio,
+  RotateCcw,
   Search,
   ShieldCheck,
   Smartphone,
@@ -24,7 +30,6 @@ import {
   downloadResultsCsv,
   fetchGraph,
   formatAmount,
-  formatCompactAmount,
   formatDateShort,
   loadDemo,
   loadReviews,
@@ -32,8 +37,12 @@ import {
   uploadCsv,
 } from "./lib/data";
 import {
+  formatCompactAmountLocalized,
   getInitialLang,
   LANGS,
+  localizeCaseTitle,
+  localizeFileName,
+  localizeReasonText,
   riskLabel,
   roleLabelLocalized,
   saveLang,
@@ -61,21 +70,10 @@ const intFormatter = new Intl.NumberFormat("ru-RU", {
   maximumFractionDigits: 0,
 });
 
-const oneDecimalFormatter = new Intl.NumberFormat("ru-RU", {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 1,
-});
-
 function formatInt(value) {
   const num = Number(value);
   if (!Number.isFinite(num)) return "0";
   return intFormatter.format(Math.round(num)).replace(/[\u00A0\u202F]/g, " ");
-}
-
-function formatDecimal(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return "0";
-  return oneDecimalFormatter.format(num).replace(/[\u00A0\u202F]/g, " ");
 }
 
 function formatPoints(points) {
@@ -545,6 +543,16 @@ export default function App() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Live-поток банка (работает по реальным транзакциям загруженного датасета / CSV)
+  const [streamOpen, setStreamOpen] = useState(false);
+  const [streamRunning, setStreamRunning] = useState(false);
+  const [streamSpeed, setStreamSpeed] = useState(1); // 1 | 2
+  const [streamCursor, setStreamCursor] = useState(0);
+  const [streamAlertsCount, setStreamAlertsCount] = useState(0);
+  const [streamToasts, setStreamToasts] = useState([]);
+  const [streamWebhookOpen, setStreamWebhookOpen] = useState(false);
+  const streamSeenCasesRef = useRef(new Set());
+
   // Фильтры таблиц
   const [txSearch, setTxSearch] = useState("");
   const [txLevelFilter, setTxLevelFilter] = useState("all");
@@ -572,10 +580,22 @@ export default function App() {
 
   useEffect(() => clearAnalyzeTimers, [clearAnalyzeTimers]);
 
-  const applyBundle = useCallback((nextBundle) => {
-    setBundle(nextBundle);
-    setReviews(loadReviews(nextBundle?.dataset_id));
+  const resetStreamState = useCallback(() => {
+    setStreamRunning(false);
+    setStreamCursor(0);
+    setStreamAlertsCount(0);
+    setStreamToasts([]);
+    streamSeenCasesRef.current = new Set();
   }, []);
+
+  const applyBundle = useCallback(
+    (nextBundle) => {
+      setBundle(nextBundle);
+      setReviews(loadReviews(nextBundle?.dataset_id));
+      resetStreamState();
+    },
+    [resetStreamState]
+  );
 
   // Синхронизация с hash (кнопка «Назад» / «Вперёд» в браузере)
   useEffect(() => {
@@ -871,6 +891,109 @@ export default function App() {
     return map;
   }, [accounts]);
 
+  const caseMap = useMemo(() => {
+    const map = new Map();
+    for (const c of cases) {
+      if (c?.id) map.set(c.id, c);
+    }
+    return map;
+  }, [cases]);
+
+  // Хронологический поток реальных транзакций из текущего датасета
+  const streamTransactions = useMemo(() => {
+    return [...transactions].sort((a, b) => {
+      const ta = Date.parse(a?.ts || "") || 0;
+      const tb = Date.parse(b?.ts || "") || 0;
+      return ta - tb;
+    });
+  }, [transactions]);
+
+  const streamTotal = streamTransactions.length;
+  const streamLastTx =
+    streamCursor > 0 && streamTotal > 0
+      ? streamTransactions[Math.min(streamCursor - 1, streamTotal - 1)]
+      : null;
+  const streamCompleted = streamTotal > 0 && streamCursor >= streamTotal;
+
+  useEffect(() => {
+    if (!streamRunning || streamTotal === 0) return undefined;
+
+    const batchSize = Math.max(1, Math.ceil(streamTotal / 36));
+    const intervalMs = streamSpeed === 2 ? 420 : 850;
+
+    const timer = window.setInterval(() => {
+      setStreamCursor((prev) => {
+        if (prev >= streamTotal) {
+          setStreamRunning(false);
+          return prev;
+        }
+        const next = Math.min(streamTotal, prev + batchSize);
+        const slice = streamTransactions.slice(prev, next);
+        const highRiskTxs = slice.filter((tx) => (Number(tx?.risk_score) || 0) >= 70);
+
+        if (highRiskTxs.length > 0) {
+          setStreamAlertsCount((cnt) => cnt + highRiskTxs.length);
+          const newToasts = [];
+          for (const tx of highRiskTxs) {
+            const dedupKey = tx.case_id ? `case:${tx.case_id}` : `tx:${tx.id}`;
+            if (streamSeenCasesRef.current.has(dedupKey)) continue;
+            streamSeenCasesRef.current.add(dedupKey);
+            const linkedCase = tx.case_id ? caseMap.get(tx.case_id) || null : null;
+            const senderAcc = accountMap.get(tx.sender) || null;
+            const receiverAcc = accountMap.get(tx.receiver) || null;
+            const isAtm =
+              String(tx.channel || "").toLowerCase() === "atm" ||
+              (Array.isArray(linkedCase?.channels) &&
+                linkedCase.channels.some((ch) => String(ch || "").toLowerCase() === "atm"));
+            const isShort =
+              Boolean(senderAcc?.short_history || receiverAcc?.short_history) ||
+              (Number(tx.sender_age_days) || 999) <= 30;
+            const suggestionKey = isAtm
+              ? "stream.suggestAtm"
+              : isShort
+                ? "stream.suggestShortHistory"
+                : "stream.suggestDefault";
+
+            newToasts.push({
+              toastId: `${dedupKey}-${Date.now()}`,
+              tx,
+              linkedCase,
+              suggestionKey,
+            });
+          }
+
+          if (newToasts.length > 0) {
+            setStreamToasts((prevToasts) => [...newToasts, ...prevToasts].slice(0, 2));
+          }
+        }
+
+        if (next >= streamTotal) {
+          setStreamRunning(false);
+        }
+        return next;
+      });
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [streamRunning, streamSpeed, streamTotal, streamTransactions, caseMap, accountMap]);
+
+  const handleToggleStreamRun = useCallback(() => {
+    if (streamTotal === 0) return;
+    if (streamCursor >= streamTotal) {
+      setStreamCursor(0);
+      setStreamAlertsCount(0);
+      setStreamToasts([]);
+      streamSeenCasesRef.current = new Set();
+      setStreamRunning(true);
+      return;
+    }
+    setStreamRunning((prev) => !prev);
+  }, [streamCursor, streamTotal]);
+
+  const handleDismissToast = useCallback((toastId) => {
+    setStreamToasts((prev) => prev.filter((item) => item.toastId !== toastId));
+  }, []);
+
   const selectedTx = selectedTxId ? txMap.get(selectedTxId) || null : null;
   const modalAccount = accountGraphModal?.accountId
     ? accountMap.get(accountGraphModal.accountId) || null
@@ -999,7 +1122,7 @@ export default function App() {
         key: "reason",
         label: t(lang, "tx.col.reason"),
         render: (row) => {
-          const text = row.reasons?.[0]?.text || t(lang, "tx.noDeviations");
+          const text = localizeReasonText(row.reasons?.[0], lang) || t(lang, "tx.noDeviations");
           return (
             <div
               title={text}
@@ -1102,7 +1225,7 @@ export default function App() {
         key: "reason",
         label: t(lang, "acc.col.reason"),
         render: (row) => {
-          const text = row.reasons?.[0]?.text || t(lang, "tx.noDeviations");
+          const text = localizeReasonText(row.reasons?.[0], lang) || t(lang, "tx.noDeviations");
           return (
             <div
               title={text}
@@ -1264,7 +1387,7 @@ export default function App() {
               )}
 
               <Card className="p-5 sm:p-6 space-y-5 shadow-sm">
-                <Dropzone onFileSelect={handleFileUpload} loading={uploading} />
+                <Dropzone lang={lang} onFileSelect={handleFileUpload} loading={uploading} />
 
                 <div className="relative flex items-center justify-center">
                   <div
@@ -1330,7 +1453,7 @@ export default function App() {
           title={t(lang, "header.aboutFull")}
           maxWidth="max-w-2xl"
         >
-          <AboutModalContent />
+          <AboutModalContent lang={lang} />
         </Modal>
       </div>
     );
@@ -1400,10 +1523,10 @@ export default function App() {
           <div className="flex items-center gap-2 min-w-0">
             {bundle && (
               <div
-                title={`${bundle.file_name || "transactions.csv"} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
+                title={`${localizeFileName(bundle.file_name || "transactions.csv", lang)} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
                 className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[260px] lg:max-w-[320px]"
               >
-                <span className="truncate font-medium">{bundle.file_name || "transactions.csv"}</span>
+                <span className="truncate font-medium">{localizeFileName(bundle.file_name || "transactions.csv", lang)}</span>
                 <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
                 <span className="tabular-nums whitespace-nowrap text-[#57534E] dark:text-[#8E8E93]">
                   {formatInt(summary?.n_tx)} {t(lang, "header.rows")}
@@ -1432,6 +1555,25 @@ export default function App() {
           <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
             <LangSwitcher lang={lang} onChange={handleLangChange} />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
+
+            <Button
+              variant={streamOpen ? "outline-primary" : "secondary"}
+              size="md"
+              disabled={!bundle || uploading}
+              onClick={() => setStreamOpen((prev) => !prev)}
+              title={t(lang, "stream.title")}
+              className={cx(
+                streamRunning && "border-emerald-500/50 dark:border-[#30A46C]/60"
+              )}
+            >
+              <span className="relative inline-flex items-center">
+                <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {streamRunning && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#30A46C] animate-pulse" />
+                )}
+              </span>
+              <span className="hidden xl:inline">{t(lang, "stream.headerBtn")}</span>
+            </Button>
 
             <Button
               variant="secondary"
@@ -1604,7 +1746,7 @@ export default function App() {
 
               <KpiCard
                 label={t(lang, "kpi.totalAmount")}
-                value={formatCompactAmount(summary?.total_amount)}
+                value={formatCompactAmountLocalized(summary?.total_amount, lang)}
                 subtitle={formatPeriod(summary?.period)}
               />
 
@@ -1614,10 +1756,163 @@ export default function App() {
                 value={t(lang, "kpi.casesValue", { count: formatInt(summary?.n_cases) })}
                 subtitle={t(lang, "kpi.casesSubtitle", {
                   alerts: formatInt(summary?.tx_levels?.high),
-                  pct: formatDecimal(summary?.queue_reduction_pct),
                 })}
               />
             </section>
+
+            {/* Панель живого потока банка (реальное воспроизведение загруженных транзакций) */}
+            {streamOpen && (
+              <Card className="p-3.5 sm:p-4 space-y-3 border-[#EAE6DF] dark:border-[#232329] animate-fade-up">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span
+                      className={cx(
+                        "w-2 h-2 rounded-full shrink-0",
+                        streamRunning
+                          ? "bg-[#30A46C] animate-pulse"
+                          : streamCompleted
+                            ? "bg-[#E5484D]"
+                            : "bg-[#78716C] dark:bg-[#8E8E93]"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="font-editorial text-sm font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
+                      {t(lang, "stream.title")}
+                    </span>
+                    <span className="rounded-md px-1.5 py-0.5 text-[10px] font-medium bg-[#F5F4F0] text-[#57534E] border border-[#EAE6DF] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:border-[#232329]">
+                      {t(lang, "stream.badge")}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant={streamRunning ? "secondary" : "crimson"}
+                      size="sm"
+                      icon={streamRunning ? Pause : Play}
+                      onClick={handleToggleStreamRun}
+                    >
+                      {streamRunning ? t(lang, "stream.pause") : t(lang, "stream.start")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={RotateCcw}
+                      onClick={resetStreamState}
+                      disabled={streamCursor === 0 && !streamRunning}
+                    >
+                      {t(lang, "stream.reset")}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setStreamSpeed((s) => (s === 1 ? 2 : 1))}
+                      className="h-8 px-2.5 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-xs font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7] hover:border-[#D6D3D1] dark:hover:border-[#3A3A44] cursor-pointer"
+                    >
+                      {streamSpeed}×
+                    </button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setStreamRunning(false);
+                        setStreamOpen(false);
+                      }}
+                      aria-label={t(lang, "stream.toastDismiss")}
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="h-1.5 w-full rounded-full bg-[#F5F4F0] dark:bg-[#1A1A1F] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#E5484D] transition-all duration-300"
+                      style={{
+                        width: `${streamTotal > 0 ? Math.round((streamCursor / streamTotal) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span>
+                        {t(lang, "stream.scanned", {
+                          done: formatInt(streamCursor),
+                          total: formatInt(streamTotal),
+                        })}
+                      </span>
+                      <span className="font-medium text-[#E5484D]">
+                        {t(lang, "stream.alertsFound", {
+                          count: formatInt(streamAlertsCount),
+                        })}
+                      </span>
+                      {streamCompleted && (
+                        <span className="text-emerald-700 dark:text-[#30A46C] font-medium">
+                          {t(lang, "stream.completed")}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setStreamWebhookOpen((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1A1918] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] cursor-pointer"
+                    >
+                      <span>{t(lang, "stream.webhookToggle")}</span>
+                      {streamWebhookOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {streamLastTx && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#1A1918] dark:text-[#F5F5F7]">
+                      <span className="font-semibold">{streamLastTx.id}</span>
+                      <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
+                      <span>
+                        {streamLastTx.sender} → {streamLastTx.receiver}
+                      </span>
+                      <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
+                      <span className="font-sans font-semibold tabular-nums">
+                        {formatAmount(streamLastTx.amount)}
+                      </span>
+                    </div>
+                    <LocalizedRiskBadge
+                      score={streamLastTx.risk_score}
+                      level={streamLastTx.risk_level}
+                      lang={lang}
+                    />
+                  </div>
+                )}
+
+                {streamWebhookOpen && (
+                  <div className="rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] p-3 space-y-2 text-xs">
+                    <p className="text-[#57534E] dark:text-[#8E8E93] leading-relaxed">
+                      {t(lang, "stream.webhookHint")}
+                    </p>
+                    <pre className="overflow-x-auto rounded-md bg-white dark:bg-[#131316] border border-[#EAE6DF] dark:border-[#232329] p-2.5 font-mono text-[11px] text-[#1A1918] dark:text-[#D1D1D6]">
+                      {JSON.stringify(
+                        {
+                          transaction_id: (streamLastTx || streamTransactions[0])?.id || "T000001",
+                          timestamp: (streamLastTx || streamTransactions[0])?.ts || "2026-11-10T21:10:00Z",
+                          sender_account: (streamLastTx || streamTransactions[0])?.sender || "ACC0217",
+                          receiver_account: (streamLastTx || streamTransactions[0])?.receiver || "ACC0223",
+                          amount: (streamLastTx || streamTransactions[0])?.amount ?? 0,
+                          channel: (streamLastTx || streamTransactions[0])?.channel || "mobile",
+                          city: (streamLastTx || streamTransactions[0])?.city || "Almaty",
+                          sender_age_days: (streamLastTx || streamTransactions[0])?.sender_age_days ?? 0,
+                        },
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
+                )}
+              </Card>
+            )}
 
             {/* Вкладки: mobile (липкий сегмент grid-cols-3) */}
             <nav
@@ -1750,6 +2045,7 @@ export default function App() {
 
                   {txDropzoneOpen && (
                     <Dropzone
+                lang={lang}
                       onFileSelect={handleFileUpload}
                       onLoadDemo={handleLoadDemo}
                       loading={uploading}
@@ -1794,6 +2090,7 @@ export default function App() {
 
                 {/* Таблица Транзакций */}
                 <DataTable
+                  lang={lang}
                   columns={txColumns}
                   rows={filteredTransactions}
                   pageSizeOptions={[25, 50]}
@@ -1855,6 +2152,7 @@ export default function App() {
 
                 {/* Таблица Счетов */}
                 <DataTable
+                  lang={lang}
                   columns={accountColumns}
                   rows={filteredAccounts}
                   pageSizeOptions={[25, 50]}
@@ -1868,14 +2166,13 @@ export default function App() {
         )}
       </main>
 
-      {/* Футер с ограничениями */}
+      {/* Футер */}
       <footer className="mt-8 border-t border-[#EAE6DF] dark:border-[#232329] bg-white/70 dark:bg-[#131316]/70">
-        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#78716C] dark:text-[#8E8E93]">
-          <p>{t(lang, "footer.limitations")}</p>
+        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4 flex items-center justify-end text-xs text-[#78716C] dark:text-[#8E8E93]">
           <button
             type="button"
             onClick={() => setAboutOpen(true)}
-            className="text-left sm:text-right font-medium text-[#1A1918] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors whitespace-nowrap cursor-pointer"
+            className="text-right font-medium text-[#1A1918] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors whitespace-nowrap cursor-pointer"
           >
             {t(lang, "footer.rulesLink")}
           </button>
@@ -1891,6 +2188,7 @@ export default function App() {
       >
         <div className="space-y-4">
           <Dropzone
+                lang={lang}
             onFileSelect={handleFileUpload}
             onLoadDemo={handleLoadDemo}
             loading={uploading}
@@ -1912,7 +2210,7 @@ export default function App() {
           {bundle && (
             <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] p-3 text-xs space-y-1">
               <div className="font-medium text-[#1A1918] dark:text-[#F5F5F7] truncate">
-                {bundle.file_name || "transactions.csv"}
+                {localizeFileName(bundle.file_name || "transactions.csv", lang)}
               </div>
               <div className="text-[#57534E] dark:text-[#8E8E93] tabular-nums">
                 {formatInt(summary?.n_tx)} {t(lang, "header.rows")} ·{" "}
@@ -1922,6 +2220,20 @@ export default function App() {
           )}
 
           <div className="flex flex-col gap-2">
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={Radio}
+              disabled={!bundle || uploading}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setStreamOpen((prev) => !prev);
+              }}
+              className="w-full justify-start"
+            >
+              {t(lang, "stream.title")}
+            </Button>
+
             <Button
               variant="secondary"
               size="lg"
@@ -2064,7 +2376,7 @@ export default function App() {
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
                   {t(lang, "modal.txTravel")}
                 </h3>
-                <KazakhstanTravelMap {...selectedTxTravelProps} />
+                <KazakhstanTravelMap {...selectedTxTravelProps} lang={lang} />
               </div>
             )}
 
@@ -2083,7 +2395,7 @@ export default function App() {
                         className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs"
                       >
                         <span className="text-[#1A1918] dark:text-[#F5F5F7] leading-relaxed">
-                          {reason.text}
+                          {localizeReasonText(reason, lang)}
                         </span>
                         <span
                           className={cx(
@@ -2270,7 +2582,7 @@ export default function App() {
                           className="px-3 py-2 flex items-start justify-between gap-3 text-xs"
                         >
                           <span className="text-[#1A1918] dark:text-[#F5F5F7] leading-relaxed">
-                            {reason.text}
+                            {localizeReasonText(reason, lang)}
                           </span>
                           <span
                             className={cx(
@@ -2292,6 +2604,106 @@ export default function App() {
         )}
       </Modal>
 
+      {/* Всплывающие уведомления живого потока с предложениями действий */}
+      {streamToasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm space-y-2.5 pointer-events-none"
+        >
+          {streamToasts.map((item) => {
+            const { toastId, tx, linkedCase, suggestionKey } = item;
+            const targetCaseId = linkedCase?.id || tx.case_id || null;
+            const isFlagged = Boolean(targetCaseId && reviews?.[targetCaseId]?.status === "flagged");
+            const topReason =
+              localizeReasonText(linkedCase?.top_reasons?.[0] || tx.reasons?.[0], lang) ||
+              t(lang, "tx.noDeviations");
+
+            return (
+              <div
+                key={toastId}
+                className="pointer-events-auto rounded-xl border border-[#E5484D]/40 bg-white/95 dark:bg-[#131316]/95 backdrop-blur-md shadow-lg p-3.5 space-y-2.5 animate-fade-up"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#E5484D]">
+                    <Radio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t(lang, "stream.toastTitle")}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissToast(toastId)}
+                    aria-label={t(lang, "stream.toastDismiss")}
+                    className="p-0.5 text-[#78716C] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#F5F5F7] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#1A1918] dark:text-[#F5F5F7] leading-snug">
+                      {linkedCase
+                        ? `${linkedCase.id} · ${localizeCaseTitle(linkedCase, lang)}`
+                        : `${tx.id} · ${formatAmount(tx.amount)}`}
+                    </div>
+                    <div className="mt-0.5 font-mono text-xs text-[#57534E] dark:text-[#D1D1D6] truncate">
+                      {tx.sender} → {tx.receiver} · {formatAmount(tx.amount)}
+                    </div>
+                  </div>
+                  <LocalizedRiskBadge
+                    score={linkedCase?.score ?? tx.risk_score}
+                    level={linkedCase?.risk_level ?? tx.risk_level}
+                    lang={lang}
+                  />
+                </div>
+
+                <p className="text-xs text-[#57534E] dark:text-[#8E8E93] line-clamp-2 leading-relaxed">
+                  {topReason}
+                </p>
+
+                <div className="rounded-lg bg-[#FAF9F6] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-2 text-[11px] leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                  {t(lang, suggestionKey)}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      if (targetCaseId) {
+                        handleSelectCase(targetCaseId);
+                      } else {
+                        handleOpenTx(tx.id);
+                      }
+                      handleDismissToast(toastId);
+                    }}
+                  >
+                    {targetCaseId ? t(lang, "stream.toastOpenCase") : t(lang, "stream.toastOpenTx")}
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Button>
+
+                  {targetCaseId && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={isFlagged ? CheckCircle2 : Flag}
+                      disabled={isFlagged}
+                      onClick={() => {
+                        handleSaveReview(targetCaseId, {
+                          status: "flagged",
+                          note: reviews?.[targetCaseId]?.note || "",
+                        });
+                      }}
+                    >
+                      {isFlagged ? t(lang, "stream.toastFlagged") : t(lang, "stream.toastFlag")}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Модалка «О системе и ограничениях» */}
       <Modal
         open={aboutOpen}
@@ -2299,44 +2711,217 @@ export default function App() {
         title={t(lang, "header.aboutFull")}
         maxWidth="max-w-2xl"
       >
-        <AboutModalContent />
+        <AboutModalContent lang={lang} />
       </Modal>
     </div>
   );
 }
 
-function AboutModalContent() {
+const ABOUT_COPY = {
+  ru: {
+    whatTitle: "Что делает TRACE Lite",
+    whatBody:
+      "TRACE Lite — помощник L1-аналитика банка. Система анализирует выгрузку переводов, рассчитывает объяснимый риск-скор для транзакций и счетов, объединяет связанные тревоги в дела и строит интерактивный граф движения средств, чтобы сократить очередь ручной проверки.",
+    rulesTitle: "Правила и пороги",
+    colRule: "Правило",
+    colType: "Тип",
+    colThreshold: "Порог / условие",
+    rules: RULES_TABLE,
+    limitsTitle: "Честные ограничения",
+    limits: [
+      "Анализ охватывает только один загруженный период без исторического контекста вне файла.",
+      "В данных отсутствуют сведения KYC, идентификаторы устройств, IP-адреса и назначение платежей.",
+      "Пороги откалиброваны на демонстрационном наборе; мерчанты и зарплатные переводы определяются эвристикой.",
+      "ИИ-черновик справки формируется по обезличенным признакам и может ошибаться — он не является выводом.",
+    ],
+    ethicsTitle: "Этика и ответственность",
+    ethics: [
+      "Город, возраст счёта или канал никогда не формируют риск в одиночку — учитываются только вместе с поведенческими признаками.",
+      "ФИО и иные персональные данные не используются; демонстрационные данные полностью вымышленные.",
+      "Система лишь подсвечивает риски и роли в схеме — решение всегда принимает человек.",
+    ],
+  },
+  kz: {
+    whatTitle: "TRACE Lite не істейді",
+    whatBody:
+      "TRACE Lite — банк L1-аналитигінің көмекшісі. Жүйе аударымдар жүктемесін талдап, транзакциялар мен шоттарға түсіндірілетін тәуекел-скор есептейді, байланысты дабылдарды істерге біріктіреді және қолмен тексеру кезегін қысқарту үшін қаражат қозғалысының интерактивті графын құрады.",
+    rulesTitle: "Ережелер мен шектер",
+    colRule: "Ереже",
+    colType: "Түрі",
+    colThreshold: "Шек / шарт",
+    rules: [
+      {
+        name: "Әдеттен тыс сома (p95 / p99)",
+        group: "Базалық",
+        threshold: "n < 3 кезінде p95 (309 030 ₸) / p99 (679 535 ₸) жоғары немесе шот медианасынан > 3×",
+      },
+      {
+        name: "Жылдам транзит (pass-through)",
+        group: "Базалық",
+        threshold: "≤ 60 мин ішінде түскен соманың ≥ 80% әрі қарай аудару",
+      },
+      {
+        name: "Күдікті байланыстағы жаңа шот",
+        group: "Базалық",
+        threshold: "Мінез-құлық белгілері болғанда шот жасы ≤ 14–30 күн",
+      },
+      {
+        name: "Түнгі аударымдар сериясы",
+        group: "Базалық",
+        threshold: "00:00–05:59 аралығында әртүрлі алушыларға шығыс аударымдар сериясы",
+      },
+      {
+        name: "Бөлшектеу (Structuring)",
+        group: "Базалық",
+        threshold: "Қысқа уақыт ішінде екі шот арасында бір типті аударымдар сериясы",
+      },
+      {
+        name: "Дроп-тізбек (Chain)",
+        group: "Жасырын схема",
+        threshold: "Қаражатты ≥ 3 транзиттік торап арқылы дәйекті өткізу",
+      },
+      {
+        name: "Ромб-схема (Diamond)",
+        group: "Жасырын схема",
+        threshold: "Соманы бірнеше дропқа бөліп, кейін бір шотқа жинау",
+      },
+      {
+        name: "Тұйық қайтарым (Round-Tripping)",
+        group: "Жасырын схема",
+        threshold: "Қаражаттың бастапқы шотқа қайтып келетін тұйық циклі",
+      },
+      {
+        name: "Жинақтаушы және шығару (Collector-and-Drain)",
+        group: "Жасырын схема",
+        threshold: "Көптеген жіберушіден кіріс жинап, ірі соманы жылдам шығару",
+      },
+      {
+        name: "Мүмкін емес орын ауыстыру (Impossible Travel)",
+        group: "Жасырын схема",
+        threshold: "Бір шоттың физикалық тұрғыдан мүмкін емес интервалда әртүрлі қаладағы операциялары",
+      },
+    ],
+    limitsTitle: "Ашық шектеулер",
+    limits: [
+      "Талдау файлдан тыс тарихи контекстсіз тек жүктелген бір кезеңді қамтиды.",
+      "Деректерде KYC мәліметтері, құрылғы идентификаторлары, IP-мекенжайлар және төлем мақсаты жоқ.",
+      "Шектер демонстрациялық жинақта калибрленген; мерчанттар мен жалақы аударымдары эвристикамен анықталады.",
+      "ЖИ-анықтама жобасы иесіздендірілген белгілер негізінде жасалады және қателесуі мүмкін — ол қорытынды емес.",
+    ],
+    ethicsTitle: "Этика және жауапкершілік",
+    ethics: [
+      "Қала, шот жасы немесе арна ешқашан жалғыз өзі тәуекел қалыптастырмайды — тек мінез-құлық белгілерімен бірге ескеріледі.",
+      "Аты-жөні және өзге дербес деректер қолданылмайды; демонстрациялық деректер толығымен ойдан шығарылған.",
+      "Жүйе тек тәуекелдер мен схемадағы рөлдерді көрсетеді — соңғы шешімді әрқашан адам қабылдайды.",
+    ],
+  },
+  en: {
+    whatTitle: "What TRACE Lite does",
+    whatBody:
+      "TRACE Lite is an assistant for L1 bank analysts. It analyzes transaction exports, computes explainable risk scores for transactions and accounts, groups linked alerts into cases, and renders an interactive fund-flow graph to reduce the manual review queue.",
+    rulesTitle: "Rules & thresholds",
+    colRule: "Rule",
+    colType: "Type",
+    colThreshold: "Threshold / condition",
+    rules: [
+      {
+        name: "Unusual amount (p95 / p99)",
+        group: "Core",
+        threshold: "Above p95 (309,030 ₸) / p99 (679,535 ₸) when n < 3, or > 3× account median",
+      },
+      {
+        name: "Rapid pass-through",
+        group: "Core",
+        threshold: "Forwarding ≥ 80% of received funds within ≤ 60 min",
+      },
+      {
+        name: "New account in suspicious link",
+        group: "Core",
+        threshold: "Account age ≤ 14–30 days combined with behavioral signals",
+      },
+      {
+        name: "Night transfer burst",
+        group: "Core",
+        threshold: "Series of outgoing transfers during 00:00–05:59 to distinct recipients",
+      },
+      {
+        name: "Structuring",
+        group: "Core",
+        threshold: "Repeated similar transfers between a pair of accounts in a short window",
+      },
+      {
+        name: "Drop chain (Chain)",
+        group: "Hidden pattern",
+        threshold: "Sequential pass-through across ≥ 3 transit nodes",
+      },
+      {
+        name: "Diamond split (Diamond)",
+        group: "Hidden pattern",
+        threshold: "Splitting funds across multiple drops and reconverging on one sink account",
+      },
+      {
+        name: "Circular loop (Round-Tripping)",
+        group: "Hidden pattern",
+        threshold: "Closed transfer cycle returning funds back to the origin account",
+      },
+      {
+        name: "Collector-and-Drain",
+        group: "Hidden pattern",
+        threshold: "Multiple inflows from distinct senders followed by rapid bulk cash-out",
+      },
+      {
+        name: "Impossible Travel",
+        group: "Hidden pattern",
+        threshold: "Transactions by the same account in distant cities within an impossible time gap",
+      },
+    ],
+    limitsTitle: "Honest limitations",
+    limits: [
+      "Analysis covers only the uploaded period with no historical context outside the file.",
+      "The dataset contains no KYC records, device fingerprints, IP addresses, or payment purposes.",
+      "Thresholds are calibrated on a synthetic demo set; merchants and payroll transfers are detected heuristically.",
+      "The AI case brief is a draft built from anonymized features and can make mistakes — it is not a conclusion.",
+    ],
+    ethicsTitle: "Ethics & accountability",
+    ethics: [
+      "City, account age, or channel never trigger high risk on their own — they are only combined with behavioral signals.",
+      "Names and personal data are never used; all demo records are completely synthetic.",
+      "The system only highlights risks and graph roles — the final decision is always made by a human analyst.",
+    ],
+  },
+};
+
+function AboutModalContent({ lang = "ru" }) {
+  const copy = ABOUT_COPY[lang] || ABOUT_COPY.ru;
+
   return (
     <div className="space-y-5">
       {/* Описание */}
       <section className="space-y-1.5">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-          Что делает TRACE Lite
+          {copy.whatTitle}
         </h3>
         <p className="text-sm leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-          TRACE Lite — помощник L1-аналитика банка. Система анализирует выгрузку переводов,
-          рассчитывает объяснимый риск-скор для транзакций и счетов, объединяет связанные
-          тревоги в дела и строит интерактивный граф движения средств, чтобы сократить очередь
-          ручной проверки.
+          {copy.whatBody}
         </p>
       </section>
 
       {/* Таблица правил и порогов */}
       <section className="space-y-2">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-          Правила и пороги
+          {copy.rulesTitle}
         </h3>
         <div className="overflow-x-auto rounded-lg border border-[#EAE6DF] dark:border-[#232329]">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#F5F4F0] dark:bg-[#1A1A1F] border-b border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93]">
               <tr>
-                <th className="px-3 py-2 font-semibold">Правило</th>
-                <th className="px-3 py-2 font-semibold">Тип</th>
-                <th className="px-3 py-2 font-semibold">Порог / условие</th>
+                <th className="px-3 py-2 font-semibold">{copy.colRule}</th>
+                <th className="px-3 py-2 font-semibold">{copy.colType}</th>
+                <th className="px-3 py-2 font-semibold">{copy.colThreshold}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329]">
-              {RULES_TABLE.map((rule) => (
+              {copy.rules.map((rule) => (
                 <tr key={rule.name}>
                   <td className="px-3 py-2 font-medium text-[#1A1918] dark:text-[#F5F5F7]">
                     {rule.name}
@@ -2357,24 +2942,12 @@ function AboutModalContent() {
       {/* Честные ограничения */}
       <section className="space-y-1.5">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-          Честные ограничения
+          {copy.limitsTitle}
         </h3>
         <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-          <li>
-            Анализ охватывает только один загруженный период без исторического контекста вне файла.
-          </li>
-          <li>
-            В данных отсутствуют сведения KYC, идентификаторы устройств, IP-адреса и назначение
-            платежей.
-          </li>
-          <li>
-            Пороги откалиброваны на демонстрационном наборе; мерчанты и зарплатные переводы
-            определяются эвристикой.
-          </li>
-          <li>
-            ИИ-черновик справки формируется по обезличенным признакам и может ошибаться — он не
-            является выводом.
-          </li>
+          {copy.limits.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </section>
 
@@ -2382,20 +2955,12 @@ function AboutModalContent() {
       <section className="space-y-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] p-3.5">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#1A1918] dark:text-[#F5F5F7]">
           <ShieldCheck className="w-4 h-4 text-[#E5484D] shrink-0" aria-hidden="true" />
-          <span>Этика и ответственность</span>
+          <span>{copy.ethicsTitle}</span>
         </div>
         <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-          <li>
-            Город, возраст счёта или канал никогда не формируют риск в одиночку — учитываются
-            только вместе с поведенческими признаками.
-          </li>
-          <li>
-            ФИО и иные персональные данные не используются; демонстрационные данные полностью
-            вымышленные.
-          </li>
-          <li>
-            Система лишь подсвечивает риски и роли в схеме — решение всегда принимает человек.
-          </li>
+          {copy.ethics.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </section>
     </div>

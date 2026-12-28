@@ -97,7 +97,7 @@ const DICT = {
     "kpi.totalAmount": "Общая сумма",
     "kpi.toReview": "К проверке",
     "kpi.casesValue": "{count} дел",
-    "kpi.casesSubtitle": "из {alerts} тревог · −{pct}% очереди",
+    "kpi.casesSubtitle": "из {alerts} тревог",
 
     // Tabs & filters
     "tab.cases": "Дела",
@@ -284,7 +284,60 @@ const DICT = {
     "modal.accCases": "Связанные дела",
     "modal.accNone": "Нет",
     "modal.accFactors": "Факторы риска по счёту",
+    "case.activeBadge": "Открыто",
+    "case.allCasesBtn": "Все дела ({total}) · сортировка →",
+    "case.moreCasesBtn": "Другие дела (+{more}) · все ({total}) →",
+    "case.allCasesTitle": "Очередь дел",
+    "case.searchPlaceholder": "Поиск по ID дела, счёту или схеме...",
+    "case.sortLabel": "Сортировка",
+    "case.sort.priority": "По приоритету",
+    "case.sort.risk": "По риску ↓",
+    "case.sort.amount": "По сумме ↓",
+    "case.sort.duration": "По срочности ↑",
+    "case.sort.txCount": "По операциям ↓",
+    "case.statusFilter.all": "Все статусы",
+    "case.statusFilter.unreviewed": "Не просмотрено",
+    "case.statusFilter.flagged": "На проверке",
+    "case.statusFilter.cleared": "Норма",
+    "case.noMatchingCases": "По выбранным фильтрам дел не найдено.",
+    "stream.headerBtn": "Поток банка",
+    "stream.title": "Мониторинг потока транзакций",
+    "stream.badge": "Live-реплей датасета",
+    "stream.start": "Запустить поток",
+    "stream.pause": "Пауза",
+    "stream.reset": "Сбросить",
+    "stream.scanned": "Просканировано: {done} из {total} оп.",
+    "stream.alertsFound": "Тревог ≥ 70: {count}",
+    "stream.completed": "Поток завершён",
+    "stream.webhookToggle": "Формат события Kafka / Webhook",
+    "stream.webhookHint": "В продакшене TRACE Lite получает такие же обезличенные 8 полей из шины банка без ФИО и ИИН.",
+    "stream.toastTitle": "Сигнал из потока банка",
+    "stream.toastOpenCase": "Открыть дело {id}",
+    "stream.toastOpenTx": "Открыть операцию",
+    "stream.toastFlag": "Отметить для проверки",
+    "stream.toastFlagged": "Отмечено",
+    "stream.toastDismiss": "Закрыть уведомление",
+    "stream.suggestAtm": "Рекомендация: проверить время и точку снятия ATM, запросить KYC по точке вывода.",
+    "stream.suggestShortHistory": "Рекомендация: сверить новые счета (n < 3) с профилем клиента и назначением перевода.",
+    "stream.suggestDefault": "Рекомендация: проверить связанность участников в графе и запросить подтверждение операций.",
     "modal.accGraphError": "Ошибка построения графа",
+    "ruler.risk": "Риск {score}",
+    "ruler.threshold": "Порог {threshold}",
+    "table.range": "{start}–{end} из {total}",
+    "table.zero": "0 из 0",
+    "table.rows": "Строк:",
+    "table.prev": "Предыдущая страница",
+    "table.next": "Следующая страница",
+    "dropzone.title": "Перетащите CSV или выберите файл",
+    "dropzone.loading": "Анализ файла…",
+    "dropzone.requiredCols": "Обязательные колонки (8):",
+    "dropzone.chooseFile": "Выбрать файл",
+    "dropzone.uploading": "Загрузка…",
+    "dropzone.openDemo": "Открыть демо-файл",
+    "dropzone.limits": "До 10 МБ, UTF-8, разделитель , или ;",
+    "map.kmInMin": "~{km} км за {min} мин",
+    "map.kmOnly": "~{km} км",
+    "map.minOnly": "{min} мин",
   },
 
   kz: {
@@ -362,7 +415,7 @@ const DICT = {
     "kpi.totalAmount": "Жалпы сома",
     "kpi.toReview": "Тексеруге",
     "kpi.casesValue": "{count} іс",
-    "kpi.casesSubtitle": "{alerts} дабылдан · кезек −{pct}%",
+    "kpi.casesSubtitle": "{alerts} дабылдан",
 
     // Tabs & filters
     "tab.cases": "Істер",
@@ -549,7 +602,60 @@ const DICT = {
     "modal.accCases": "Байланысты істер",
     "modal.accNone": "Жоқ",
     "modal.accFactors": "Шот бойынша тәуекел факторлары",
+    "case.activeBadge": "Ашық",
+    "case.allCasesBtn": "Барлық істер ({total}) · сұрыптау →",
+    "case.moreCasesBtn": "Басқа істер (+{more}) · барлығы ({total}) →",
+    "case.allCasesTitle": "Істер кезегі",
+    "case.searchPlaceholder": "Іс ID, шот немесе схема бойынша іздеу...",
+    "case.sortLabel": "Сұрыптау",
+    "case.sort.priority": "Басымдық бойынша",
+    "case.sort.risk": "Тәуекел ↓",
+    "case.sort.amount": "Сома ↓",
+    "case.sort.duration": "Жеделдік ↑",
+    "case.sort.txCount": "Операция саны ↓",
+    "case.statusFilter.all": "Барлық мәртебе",
+    "case.statusFilter.unreviewed": "Қаралмаған",
+    "case.statusFilter.flagged": "Тексеруде",
+    "case.statusFilter.cleared": "Қалыпты",
+    "case.noMatchingCases": "Таңдалған сүзгілер бойынша істер табылмады.",
+    "stream.headerBtn": "Банк ағыны",
+    "stream.title": "Транзакциялар ағынын бақылау",
+    "stream.badge": "Деректердің Live-ойнатуы",
+    "stream.start": "Ағынды қосу",
+    "stream.pause": "Кідірту",
+    "stream.reset": "Қалпына келтіру",
+    "stream.scanned": "Тексерілді: {done} / {total} оп.",
+    "stream.alertsFound": "Дабыл ≥ 70: {count}",
+    "stream.completed": "Ағын аяқталды",
+    "stream.webhookToggle": "Kafka / Webhook оқиға форматы",
+    "stream.webhookHint": "Нақты банкте TRACE Lite дәл осындай иесіздендірілген 8 өрісті ЖСН мен Аты-жөнінсіз алады.",
+    "stream.toastTitle": "Банк ағынынан сигнал",
+    "stream.toastOpenCase": "{id} ісін ашу",
+    "stream.toastOpenTx": "Операцияны ашу",
+    "stream.toastFlag": "Тексеруге белгілеу",
+    "stream.toastFlagged": "Белгіленді",
+    "stream.toastDismiss": "Хабарламаны жабу",
+    "stream.suggestAtm": "Ұсыныс: ATM арқылы шешу уақыты мен терминалын тексеріп, KYC сұрату.",
+    "stream.suggestShortHistory": "Ұсыныс: жаңа шоттарды (n < 3) клиент профилімен және аударым мақсатымен салыстыру.",
+    "stream.suggestDefault": "Ұсыныс: графтағы қатысушылар байланысын тексеріп, операцияны растауды сұрату.",
     "modal.accGraphError": "Граф құру қатесі",
+    "ruler.risk": "Тәуекел {score}",
+    "ruler.threshold": "Шек {threshold}",
+    "table.range": "{total} ішінен {start}–{end}",
+    "table.zero": "0 / 0",
+    "table.rows": "Жолдар:",
+    "table.prev": "Алдыңғы бет",
+    "table.next": "Келесі бет",
+    "dropzone.title": "CSV файлын сүйреңіз немесе таңдаңыз",
+    "dropzone.loading": "Файл талдануда…",
+    "dropzone.requiredCols": "Міндетті бағандар (8):",
+    "dropzone.chooseFile": "Файл таңдау",
+    "dropzone.uploading": "Жүктелуде…",
+    "dropzone.openDemo": "Демо-файлды ашу",
+    "dropzone.limits": "10 МБ дейін, UTF-8, бөлгіш , немесе ;",
+    "map.kmInMin": "~{km} км · {min} мин",
+    "map.kmOnly": "~{km} км",
+    "map.minOnly": "{min} мин",
   },
 
   en: {
@@ -627,7 +733,7 @@ const DICT = {
     "kpi.totalAmount": "Total volume",
     "kpi.toReview": "To review",
     "kpi.casesValue": "{count} cases",
-    "kpi.casesSubtitle": "from {alerts} alerts · −{pct}% queue",
+    "kpi.casesSubtitle": "from {alerts} alerts",
 
     // Tabs & filters
     "tab.cases": "Cases",
@@ -814,7 +920,60 @@ const DICT = {
     "modal.accCases": "Linked cases",
     "modal.accNone": "None",
     "modal.accFactors": "Account risk factors",
+    "case.activeBadge": "Open",
+    "case.allCasesBtn": "All cases ({total}) · sort →",
+    "case.moreCasesBtn": "More cases (+{more}) · all ({total}) →",
+    "case.allCasesTitle": "Case queue",
+    "case.searchPlaceholder": "Search by case ID, account, or pattern...",
+    "case.sortLabel": "Sort",
+    "case.sort.priority": "By priority",
+    "case.sort.risk": "Risk ↓",
+    "case.sort.amount": "Amount ↓",
+    "case.sort.duration": "Urgency ↑",
+    "case.sort.txCount": "Tx count ↓",
+    "case.statusFilter.all": "All statuses",
+    "case.statusFilter.unreviewed": "Not reviewed",
+    "case.statusFilter.flagged": "Flagged",
+    "case.statusFilter.cleared": "Cleared",
+    "case.noMatchingCases": "No cases match the selected filters.",
+    "stream.headerBtn": "Bank stream",
+    "stream.title": "Real-time transaction stream monitor",
+    "stream.badge": "Live dataset replay",
+    "stream.start": "Start stream",
+    "stream.pause": "Pause",
+    "stream.reset": "Reset",
+    "stream.scanned": "Scanned: {done} of {total} tx",
+    "stream.alertsFound": "Alerts ≥ 70: {count}",
+    "stream.completed": "Stream completed",
+    "stream.webhookToggle": "Kafka / Webhook event payload",
+    "stream.webhookHint": "In production, TRACE Lite receives the exact same 8 anonymized fields from the bank bus with zero PII.",
+    "stream.toastTitle": "Live bank stream alert",
+    "stream.toastOpenCase": "Open case {id}",
+    "stream.toastOpenTx": "Open transaction",
+    "stream.toastFlag": "Flag for review",
+    "stream.toastFlagged": "Flagged",
+    "stream.toastDismiss": "Dismiss notification",
+    "stream.suggestAtm": "Suggested action: verify ATM cash-out terminal and timing, request KYC for the sink account.",
+    "stream.suggestShortHistory": "Suggested action: cross-check new accounts (n < 3) against customer profile and payment purpose.",
+    "stream.suggestDefault": "Suggested action: inspect linked counterparties in the graph and verify transaction purpose.",
     "modal.accGraphError": "Failed to build graph",
+    "ruler.risk": "Risk {score}",
+    "ruler.threshold": "Threshold {threshold}",
+    "table.range": "{start}–{end} of {total}",
+    "table.zero": "0 of 0",
+    "table.rows": "Rows:",
+    "table.prev": "Previous page",
+    "table.next": "Next page",
+    "dropzone.title": "Drag & drop CSV or choose a file",
+    "dropzone.loading": "Analyzing file…",
+    "dropzone.requiredCols": "Required columns (8):",
+    "dropzone.chooseFile": "Choose file",
+    "dropzone.uploading": "Uploading…",
+    "dropzone.openDemo": "Open demo file",
+    "dropzone.limits": "Up to 10 MB, UTF-8, comma or semicolon delimiter",
+    "map.kmInMin": "~{km} km in {min} min",
+    "map.kmOnly": "~{km} km",
+    "map.minOnly": "{min} min",
   },
 };
 
@@ -846,4 +1005,267 @@ export function reviewStatusLabel(lang, status) {
   if (status === "flagged") return t(lang, "review.flagged");
   if (status === "cleared") return t(lang, "review.cleared");
   return t(lang, "review.none");
+}
+
+export function formatDurationLocalized(min, lang = "ru") {
+  const num = Number(min);
+  if (min === null || min === undefined || !Number.isFinite(num)) return "—";
+  if (Math.abs(num) >= 60) {
+    const hours = (num / 60).toFixed(1);
+    if (lang === "en") return `${hours} h`;
+    if (lang === "kz") return `${hours.replace(".", ",")} сағ`;
+    return `${hours.replace(".", ",")} ч`;
+  }
+  const rounded = Math.round(num);
+  return lang === "en" ? `+${rounded} min` : `+${rounded} мин`;
+}
+
+export function formatCompactAmountLocalized(n, lang = "ru") {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "0 ₸";
+  if (Math.abs(num) >= 1_000_000) {
+    const millions = (num / 1_000_000).toFixed(1);
+    if (lang === "en") return `${millions}M ₸`;
+    return `${millions.replace(".", ",")} млн ₸`;
+  }
+  return `${Math.round(num).toLocaleString("ru-RU").replace(/[\u00A0\u202F]/g, " ")} ₸`;
+}
+
+export function localizeFileName(name, lang = "ru") {
+  if (!name || lang === "ru") return name || "";
+  if (lang === "en") {
+    return name.replace("(демо-мок)", "(demo mock)").replace("(демо)", "(demo)");
+  }
+  return name.replace("(демо-мок)", "(демо-үлгі)").replace("(демо)", "(демо)");
+}
+
+export function localizeCaseTitle(c, lang = "ru") {
+  if (!c) return "";
+  const raw = String(c.title || c.type || "");
+  if (lang === "ru") {
+    return raw
+      .replace(/^Ромб-распределение\s*·/i, "Ромб-схема ·")
+      .replace(/входящих\s*→\s*сброс/i, "входа");
+  }
+  const type = String(c.type || "").toLowerCase();
+  const numMatch = raw.match(/(\d+)/);
+  const count = numMatch ? Number(numMatch[1]) : Math.max(1, (c.accounts?.length || 2) - 2);
+  const nTx = Number(c.n_tx) || count;
+
+  if (lang === "en") {
+    switch (type) {
+      case "diamond":
+        return `Diamond split · ${count} drops`;
+      case "collector":
+        return `Collector · ${count} inflows`;
+      case "chain":
+        return `Drop chain · ${nTx} hops`;
+      case "cycle":
+        return `Circular loop · ${nTx} hops`;
+      case "night_burst":
+      case "burst":
+        return `Night burst · ${nTx} tx`;
+      case "structuring":
+        return `Structuring · ${nTx} tx`;
+      default:
+        return raw;
+    }
+  }
+
+  switch (type) {
+    case "diamond":
+      return `Ромб-схема · ${count} дроп`;
+    case "collector":
+      return `Жинақтаушы · ${count} кіріс`;
+    case "chain":
+      return `Дроп-тізбек · ${nTx} қадам`;
+    case "cycle":
+      return `Тұйық цикл · ${nTx} қадам`;
+    case "night_burst":
+    case "burst":
+      return `Түнгі серия · ${nTx} оп.`;
+    case "structuring":
+      return `Бөлшектеу · ${nTx} оп.`;
+    default:
+      return raw;
+  }
+}
+
+export function localizeStepCaption(caption, lang = "ru") {
+  if (!caption || lang === "ru") return caption || "";
+  if (lang === "en") {
+    return caption
+      .replace(/^Шаг\s+(\d+):/i, "Step $1:")
+      .replace(/через\s+(\d+)\s*мин/gi, "after $1 min")
+      .replace(/(\d+%)\s+полученной суммы/gi, "$1 of received")
+      .replace(/(\d+%)\s+собранной суммы/gi, "$1 of collected");
+  }
+  return caption
+    .replace(/^Шаг\s+(\d+):/i, "$1-қадам:")
+    .replace(/через\s+(\d+)\s*мин/gi, "$1 мин кейін")
+    .replace(/(\d+%)\s+полученной суммы/gi, "түскен соманың $1")
+    .replace(/(\d+%)\s+собранной суммы/gi, "жиналған соманың $1");
+}
+
+export function localizeReasonText(reason, lang = "ru") {
+  if (!reason) return "";
+  const text = typeof reason === "string" ? reason : String(reason.text || "");
+  if (lang === "ru" || !text) return text;
+
+  const code = typeof reason === "object" ? String(reason.code || "").toUpperCase() : "";
+  const accs = text.match(/ACC\d+/g) || [];
+  const amounts = text.match(/\d[\d\s]*₸/g) || [];
+  const pcts = text.match(/\d+%/g) || [];
+  const mins = text.match(/(\d+)\s*мин/i);
+  const days = text.match(/(\d+)\s*дн/i);
+
+  if (lang === "en") {
+    if (code === "DIAMOND_PATTERN") {
+      return `Split of ${amounts[0] || "funds"} across intermediate accounts with reconvergence of ${amounts[1] || ""} (${pcts[0] || ""}) to ${accs[0] || "sink"} in ${mins ? `${mins[1]} min` : "a short window"}`.replace(/\s+/g, " ");
+    }
+    if (code === "FAST_PASS_THROUGH") {
+      return `Rapid pass-through across new accounts (${pcts[0] ? `${pcts[0]} passed through` : "near-zero balance retained"})`;
+    }
+    if (code.startsWith("SHORT_HISTORY")) {
+      return `Short account history (n < 3${days ? `, age ${days[1]} d` : ""})${accs[0] ? ` for ${accs[0]}` : ""}; compared against global p95/p99 thresholds`;
+    }
+    if (code === "COLLECTOR_HUB") {
+      return `Account ${accs[0] || ""} collected transfers from multiple senders totaling ${amounts[0] || ""}${mins ? ` in ${mins[1]} min` : ""}`.trim();
+    }
+    if (code === "RAPID_CASHOUT" || code === "COLLECTOR_CASHOUT") {
+      return `Rapid outflow of ${amounts[0] || "collected funds"} (${pcts[0] || ""}) to ${accs[0] || "destination"}${mins ? ` after ${mins[1]} min` : ""} via ATM`;
+    }
+    if (code === "NEW_COLLECTOR_ACCOUNT") {
+      return `Collector account ${accs[0] || ""} is new (${days ? `age ${days[1]} d` : "short history"}, n < 3 outgoing)`;
+    }
+    if (code === "IMPOSSIBLE_TRAVEL") {
+      return `Impossible travel: transactions in two distant cities within ${mins ? `${mins[1]} min` : "a short interval"}`;
+    }
+    if (code === "UNUSUAL_CITY") {
+      return `No typical transaction history for ${accs[0] || "account"} in this city`;
+    }
+    if (code === "SALARY_PATTERN" || code === "SALARY_SOURCE") {
+      return `Regular payroll disbursement (${amounts[0] || "corporate source"}, low risk)`;
+    }
+    if (code === "NORMAL_MERCHANT" || code === "MERCHANT_PROFILE") {
+      return "Typical retail merchant profile (POS/card inflows, low risk)";
+    }
+    if (code === "HIGH_AMOUNT_P99") {
+      return `Large amount ${amounts[0] || ""} above global p99 threshold`;
+    }
+    if (code === "MERCHANT_GUARD") {
+      return `Purchase at verified merchant ${accs[0] || ""} (POS, typical city) — risk reduced`;
+    }
+    if (code === "POSSIBLE_PAYER") {
+      return `Originating sender (${amounts[0] || ""}) in the sequence; verify whether account holder is a probable payer`;
+    }
+    if (code.startsWith("DIAMOND_")) {
+      return `Diamond scatter-gather node (${accs[0] || "linked account"}${amounts[0] ? `, ${amounts[0]}` : ""}${pcts[0] ? `, ${pcts[0]}` : ""})`;
+    }
+    if (code.startsWith("COLLECTOR_") || code === "SUBSEQUENT_CASHOUT") {
+      return `Collector-and-drain transfer (${amounts[0] || ""}${accs[0] ? ` → ${accs[0]}` : ""}${mins ? `, +${mins[1]} min` : ""})`;
+    }
+    if (code === "ATM_WITHDRAWAL" || code === "ATM_CHANNEL_LINK") {
+      return "ATM cash-out channel immediately following collection/transit";
+    }
+    if (code === "SHARED_SINK") {
+      return `Shared destination account ${accs[0] || ""} across parallel transit branches`;
+    }
+    if (code === "MULTI_HOP_CHAIN") {
+      return "Multi-hop transit chain with step-down fee decay";
+    }
+    if (code === "CIRCULAR_CYCLE") {
+      return "Closed circular transfer loop returning funds to the origin account";
+    }
+    if (code === "STRUCTURING_SERIES") {
+      return "Structuring series: repeated transfers just below a round threshold";
+    }
+    if (code === "RAPID_FANOUT_NEXT") {
+      return `Receiver ${accs[0] || "account"} split the amount across multiple accounts${mins ? ` after ${mins[1]} min` : ""}`;
+    }
+    if (code === "RAPID_BURST") {
+      return "Rapid burst of outgoing transfers to multiple recipients in a short window";
+    }
+    if (/транзитн\w*\s+поведени/i.test(text)) {
+      return "Pass-through transit behavior with minimal retained balance";
+    }
+    if (/новый\s+сч[её]т/i.test(text) && /p95\/p99/i.test(text)) {
+      return `New account (${days ? `age ${days[1]} d, ` : ""}short history n < 3); compared against global p95/p99 thresholds`;
+    }
+    return text.replace(/мин\b/g, "min").replace(/дн\./g, "d").replace(/дн\b/g, "d");
+  }
+
+  if (code === "DIAMOND_PATTERN") {
+    return `${amounts[0] || "Қаражатты"} аралық шоттар арқылы бөлшектеп, ${mins ? `${mins[1]} мин ішінде ` : ""}${accs[0] || "бір шотқа"} ${amounts[1] || ""} (${pcts[0] || ""}) қайта жинау`.replace(/\s+/g, " ");
+  }
+  if (code === "FAST_PASS_THROUGH") {
+    return `Жаңа шоттар арқылы жылдам транзит (${pcts[0] ? `беру үлесі ${pcts[0]}` : "қалдық дерлік жоқ"})`;
+  }
+  if (code.startsWith("SHORT_HISTORY")) {
+    return `Қысқа тарих (n < 3${days ? `, жасы ${days[1]} күн` : ""})${accs[0] ? ` — ${accs[0]}` : ""}; жалпы p95/p99 шектерімен салыстыру`;
+  }
+  if (code === "COLLECTOR_HUB") {
+    return `${accs[0] || "Шот"} әртүрлі жіберушілерден ${amounts[0] || ""} сомасын${mins ? ` ${mins[1]} мин ішінде` : ""} жинады`;
+  }
+  if (code === "RAPID_CASHOUT" || code === "COLLECTOR_CASHOUT") {
+    return `Жиналған ${amounts[0] || "соманы"} (${pcts[0] || ""}) ${accs[0] || "шотқа"}${mins ? ` ${mins[1]} мин кейін` : ""} ATM арқылы шығару`;
+  }
+  if (code === "NEW_COLLECTOR_ACCOUNT") {
+    return `Жинақтаушы шот ${accs[0] || ""} жаңа (${days ? `жасы ${days[1]} күн` : "тарихы қысқа"}, n < 3 шығыс)`;
+  }
+  if (code === "IMPOSSIBLE_TRAVEL") {
+    return `Мүмкін емес орын ауыстыру: ${mins ? `${mins[1]} мин ішінде` : "қысқа уақытта"} екі түрлі қалада операция`;
+  }
+  if (code === "UNUSUAL_CITY") {
+    return `${accs[0] || "Шоттың"} бұл қалада әдеттегі операциялар тарихы жоқ`;
+  }
+  if (code === "SALARY_PATTERN" || code === "SALARY_SOURCE") {
+    return `Тұрақты жалақы аударымы (${amounts[0] || "корпоративті жіберуші"}, төмен тәуекел)`;
+  }
+  if (code === "NORMAL_MERCHANT" || code === "MERCHANT_PROFILE") {
+    return "Сауда нүктесінің қалыпты профилі (POS/карта, төмен тәуекел)";
+  }
+  if (code === "HIGH_AMOUNT_P99") {
+    return `Ірі сома ${amounts[0] || ""} жалпы p99 шегінен жоғары`;
+  }
+  if (code === "MERCHANT_GUARD") {
+    return `Тексерілген мерчантта (${accs[0] || ""}) сатып алу (POS, әдеттегі қала) — тәуекел төмендетілді`;
+  }
+  if (code === "POSSIBLE_PAYER") {
+    return `Тізбектің бастапқы жіберушісі (${amounts[0] || ""}); иесі ықтимал төлеуші екенін нақтылау қажет`;
+  }
+  if (code.startsWith("DIAMOND_")) {
+    return `Ромб-схема торабы (${accs[0] || "байланысты шот"}${amounts[0] ? `, ${amounts[0]}` : ""}${pcts[0] ? `, ${pcts[0]}` : ""})`;
+  }
+  if (code.startsWith("COLLECTOR_") || code === "SUBSEQUENT_CASHOUT") {
+    return `Жинақтаушы схемасындағы аударым (${amounts[0] || ""}${accs[0] ? ` → ${accs[0]}` : ""}${mins ? `, +${mins[1]} мин` : ""})`;
+  }
+  if (code === "ATM_WITHDRAWAL" || code === "ATM_CHANNEL_LINK") {
+    return "Жинақтаудан/транзиттен кейін бірден ATM арнасы арқылы шығару";
+  }
+  if (code === "SHARED_SINK") {
+    return `Параллель транзиттік тармақтардың ортақ алушысы — ${accs[0] || ""}`;
+  }
+  if (code === "MULTI_HOP_CHAIN") {
+    return "Комиссиялық азаюы бар көпқадамды дроп-тізбек";
+  }
+  if (code === "CIRCULAR_CYCLE") {
+    return "Қаражатты бастапқы шотқа қайтаратын тұйық цикл";
+  }
+  if (code === "STRUCTURING_SERIES") {
+    return "Шектен сәл төмен сомалармен сериялық бөлшектеу";
+  }
+  if (code === "RAPID_FANOUT_NEXT") {
+    return `Алушы ${accs[0] || "шот"} соманы бірнеше шотқа${mins ? ` ${mins[1]} мин кейін` : ""} бөлшектеді`;
+  }
+  if (code === "RAPID_BURST") {
+    return "Қысқа уақытта әртүрлі алушыларға жылдам аударымдар сериясы";
+  }
+  if (/транзитн\w*\s+поведени/i.test(text)) {
+    return "Шотта минималды қалдықпен транзиттік мінез-құлық";
+  }
+  if (/новый\s+сч[её]т/i.test(text) && /p95\/p99/i.test(text)) {
+    return `Жаңа шот (${days ? `жасы ${days[1]} күн, ` : ""}қысқа тарих n < 3); жалпы p95/p99 шектерімен салыстыру`;
+  }
+  return text.replace(/дн\./g, "күн").replace(/дн\b/g, "күн");
 }

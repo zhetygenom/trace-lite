@@ -14,10 +14,9 @@ import { Button, Card, SkeletonBlock } from "./ui";
 import {
   formatAmount,
   formatDateShort,
-  formatDuration,
   formatPercent,
 } from "../lib/data";
-import { riskLabel, t } from "../lib/i18n";
+import { formatDurationLocalized, localizeReasonText, localizeStepCaption, riskLabel, t } from "../lib/i18n";
 
 const RISK_BADGE_STYLES = {
   low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
@@ -165,7 +164,7 @@ function intersectNodeBorder(nodePos, dirX, dirY, isAccount, nodeW, nodeH, pad) 
   };
 }
 
-function buildEdgeLabel(edge) {
+function buildEdgeLabel(edge, lang = "ru") {
   const hasStep = edge.step !== null && edge.step !== undefined;
   let line1 = formatAmount(edge.amount);
   if (hasStep) {
@@ -180,7 +179,7 @@ function buildEdgeLabel(edge) {
   } else {
     const parts = [];
     if (edge.delta_min !== null && edge.delta_min !== undefined) {
-      parts.push(formatDuration(edge.delta_min));
+      parts.push(formatDurationLocalized(edge.delta_min, lang));
     }
     if (edge.pass_pct !== null && edge.pass_pct !== undefined) {
       parts.push(formatPercent(edge.pass_pct));
@@ -549,7 +548,7 @@ export function GraphCanvas({
         !isCurrentStep &&
         (edge.step === null || edge.step === undefined || Number(edge.step) > currentStep);
 
-      const { line1, line2 } = buildEdgeLabel(edge);
+      const { line1, line2 } = buildEdgeLabel(edge, lang);
       const pillW = Math.max(
         54,
         Math.ceil(Math.max(line1.length * 5.8, line2.length * 4.9) + 12)
@@ -587,6 +586,7 @@ export function GraphCanvas({
     isStepMode,
     activeStepObj,
     currentStep,
+    lang,
   ]);
 
   // Перетаскивание полотна (pan)
@@ -1227,7 +1227,7 @@ export function GraphCanvas({
                       onClick={() => goToStep(stepNum)}
                       aria-label={`Перейти к шагу ${stepNum}`}
                       aria-current={isCurrent ? "step" : undefined}
-                      title={stepItem?.caption || `Шаг ${stepNum}`}
+                      title={localizeStepCaption(stepItem?.caption, lang) || `${stepNum}`}
                       className={cx(
                         "relative inline-flex items-center justify-center rounded-full font-semibold tabular-nums transition-all duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5484D]",
                         isCurrent
@@ -1351,7 +1351,7 @@ export function GraphCanvas({
                         className="flex items-start justify-between gap-2 text-xs"
                       >
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                          {reason?.text || reason?.code || "Фактор риска"}
+                          {localizeReasonText(reason, lang) || reason?.code || "—"}
                         </span>
                         <span className={cx("font-semibold tabular-nums shrink-0", ptsClass)}>
                           {formatPoints(pts)}
@@ -1378,7 +1378,7 @@ export function GraphCanvas({
           ) : (
             activeStepObj?.caption && (
               <p className="text-xs sm:text-sm text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-                {activeStepObj.caption}
+                {localizeStepCaption(activeStepObj.caption, lang)}
               </p>
             )
           )}
