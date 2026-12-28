@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -499,7 +500,7 @@ export function DataTable({
 }
 
 // 9. Dropzone
-export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading = false }) {
+export function Dropzone({ lang = "ru", onFileSelect, onLoadDemo, disabled = false, loading = false }) {
   const inputRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -541,7 +542,7 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       className={cx(
-        "border-2 border-dashed rounded-xl p-8 sm:p-10 text-center bg-white dark:bg-[#131316] transition-colors duration-150",
+        "border-2 border-dashed rounded-xl p-5 sm:p-7 text-center bg-white dark:bg-[#131316] transition-colors duration-150",
         isDragOver && isInteractive
           ? "border-[#E5484D] bg-[#E5484D]/5 dark:border-[#E5484D] dark:bg-[#E5484D]/10"
           : "border-[#E7E5E4] dark:border-[#232329]",
@@ -555,7 +556,7 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
         onChange={handleInputChange}
         disabled={!isInteractive}
         className="hidden"
-        aria-label="Выбрать CSV-файл"
+        aria-label={t(lang, "upload.pick")}
       />
 
       <Upload
@@ -564,11 +565,11 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
       />
 
       <h3 className="mt-3 font-editorial text-lg font-semibold text-[#111113] dark:text-[#F5F5F7]">
-        {loading ? "Анализ файла…" : "Перетащите CSV или выберите файл"}
+        {t(lang, loading ? "upload.analyzing" : "upload.drop")}
       </h3>
 
       <p className="mt-1.5 text-xs text-[#57534E] dark:text-[#8E8E93]">
-        Обязательные колонки (8):
+        {t(lang, "upload.columns")}
       </p>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 max-w-2xl mx-auto">
@@ -589,7 +590,7 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
           disabled={!isInteractive}
           onClick={() => inputRef.current?.click()}
         >
-          {loading ? "Загрузка…" : "Выбрать файл"}
+          {t(lang, loading ? "upload.analyzing" : "upload.pick")}
         </Button>
 
         {onLoadDemo && (
@@ -599,13 +600,13 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
             disabled={loading}
             onClick={onLoadDemo}
           >
-            Открыть демо-файл
+            {t(lang, "upload.openDemo")}
           </Button>
         )}
       </div>
 
       <p className="mt-3 text-xs text-[#57534E] dark:text-[#8E8E93]">
-        До 10 МБ, UTF-8, разделитель , или ;
+        {t(lang, "upload.limit")}
       </p>
     </div>
   );
@@ -877,7 +878,7 @@ export function AnimatedCircularProgress({
 // 14. RiskRuler
 const RULER_TICKS = 40;
 
-export function RiskRuler({ score = 0, threshold = 70 }) {
+export function RiskRuler({ lang = "ru", score = 0, threshold = 70 }) {
   const clampedScore = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
   const clampedThreshold = Math.min(100, Math.max(0, Math.round(Number(threshold) || 70)));
 
@@ -922,7 +923,7 @@ export function RiskRuler({ score = 0, threshold = 70 }) {
           )}
           style={{ left: `${scoreLabelLeft}%` }}
         >
-          Риск {clampedScore}
+          {t(lang, "tx.col.risk")} {clampedScore}
         </span>
       </div>
 
@@ -977,7 +978,7 @@ export function RiskRuler({ score = 0, threshold = 70 }) {
           className="absolute top-0 -translate-x-1/2 font-medium text-amber-700 dark:text-[#F5A623] whitespace-nowrap"
           style={{ left: `${thresholdLabelLeft}%` }}
         >
-          Порог {clampedThreshold}
+          {t(lang, "risk.threshold")} {clampedThreshold}
         </span>
         <span>100</span>
       </div>

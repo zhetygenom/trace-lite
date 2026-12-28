@@ -23,11 +23,29 @@ export function saveLang(lang) {
 
 const DICT = {
   ru: {
+    "assistant.inputs": "Данные для справки",
+    "assistant.local": "Справка составлена по шаблону",
+    "upload.drop": "Перетащите CSV или выберите файл",
+    "upload.columns": "8 обязательных колонок",
+    "upload.limit": "До 10 МБ · UTF-8 · разделитель , или ;",
+    "upload.pick": "Выбрать файл",
+    "upload.sample": "Скачать пример CSV",
+    "upload.preview": "Пример из демо",
+    "live.title": "Проверить перевод",
+    "live.hint": "Введите обезличенные данные. Оценка учитывает историю до выбранного момента. Проверка не меняет набор и не выполняет перевод.",
+    "live.offline": "Для проверки запустите API и заново откройте демо.",
+    "live.run": "Рассчитать риск",
+    "live.context": "Учтено операций в файле — {n}",
+    "live.monitor": "Наблюдать",
+    "live.review": "Передать аналитику",
+    "live.error": "Проверьте поля и доступность API.",
+    "live.duplicate": "Такой ID уже есть в файле.",
+    "live.expired": "Загрузите файл повторно после перезапуска API.",
+    "kpi.ungrouped": "Вне дел с высоким риском — {n}",
     // Brand & header
     "brand.subtitle": "Помощник L1-аналитика",
     "brand.badge": "Консоль расследований L1",
-    "brand.heroSubtitle":
-      "Ассистент L1-аналитика: сводит сотни тревог в структурированные дела и граф связей",
+    "brand.heroSubtitle": "Загрузите переводы и проследите путь денег. TRACE объединит связанные операции в дела и покажет причины риска.",
     "header.rows": "строк",
     "header.api": "API",
     "header.offlineDemo": "Офлайн-демо",
@@ -46,8 +64,7 @@ const DICT = {
     "upload.or": "или",
     "upload.openDemo": "Открыть демо-файл",
     "upload.analyzing": "Анализируем…",
-    "upload.demoDesc":
-      "Готовый вымышленный набор транзакций с цепочками, дроблением и скрытыми схемами",
+    "upload.demoDesc": "1 000 операций · 205 счетов · 16 дел",
     "upload.footerEthical": "Автоблокировка отключена · Все решения принимает аналитик",
     "upload.errorTitle": "Не удалось загрузить файл",
     "upload.fileNotLoaded": "Файл не загружен",
@@ -97,7 +114,7 @@ const DICT = {
     "kpi.totalAmount": "Общая сумма",
     "kpi.toReview": "К проверке",
     "kpi.casesValue": "{count} дел",
-    "kpi.casesSubtitle": "из {alerts} тревог · −{pct}% очереди",
+    "kpi.casesSubtitle": "Тревог — {alerts} · очередь короче на {pct}%",
 
     // Tabs & filters
     "tab.cases": "Дела",
@@ -126,6 +143,7 @@ const DICT = {
     "tx.col.amount": "Сумма",
     "tx.col.channel": "Канал",
     "tx.col.city": "Город",
+    "risk.threshold": "Порог",
     "tx.col.risk": "Риск",
     "tx.col.reason": "Главная причина",
     "tx.col.case": "Дело",
@@ -156,7 +174,7 @@ const DICT = {
     "case.opsUnit": "оп.",
     "case.atmCashout": "вывод: ATM",
     "case.mediumTxBanner":
-      "Также {count} операций среднего риска (невозможное перемещение) → открыть в Транзакциях",
+      "Также {count} операций среднего риска → открыть в Транзакциях",
     "case.guardTitle": "Защита от ложных тревог",
     "case.guardSalary": "{count} зарплат — 0 тревог",
     "case.guardMerchants": "{count} магазинов — 0 тревог",
@@ -288,11 +306,29 @@ const DICT = {
   },
 
   kz: {
+    "assistant.inputs": "Анықтама деректері",
+    "assistant.local": "Анықтама үлгі бойынша жасалды",
+    "upload.drop": "CSV файлын осында апарыңыз немесе таңдаңыз",
+    "upload.columns": "8 міндетті баған",
+    "upload.limit": "10 МБ дейін · UTF-8 · бөлгіш , немесе ;",
+    "upload.pick": "Файлды таңдау",
+    "upload.sample": "CSV үлгісін жүктеу",
+    "upload.preview": "Демо мысалы",
+    "live.title": "Аударымды тексеру",
+    "live.hint": "Жеке деректерсіз толтырыңыз. Есепке таңдалған уақытқа дейінгі тарих кіреді. Деректер өзгермейді, ақша аударылмайды.",
+    "live.offline": "Тексеру үшін API іске қосып, демонстрацияны қайта ашыңыз.",
+    "live.run": "Тәуекелді есептеу",
+    "live.context": "Файлда ескерілген операциялар — {n}",
+    "live.monitor": "Бақылау",
+    "live.review": "Талдаушыға жіберу",
+    "live.error": "Өрістерді және API қосылымын тексеріңіз.",
+    "live.duplicate": "Бұл ID файлда бар.",
+    "live.expired": "API қайта іске қосылғаннан кейін файлды қайта жүктеңіз.",
+    "kpi.ungrouped": "Іске кірмеген жоғары тәуекелді аударымдар — {n}",
     // Brand & header
     "brand.subtitle": "L1-аналитик көмекшісі",
     "brand.badge": "L1 тергеу консолі",
-    "brand.heroSubtitle":
-      "L1-аналитик көмекшісі: жүздеген дабылды құрылымдалған істер мен байланыс графына біріктіреді",
+    "brand.heroSubtitle": "Аударымдарды жүктеп, қаражаттың қозғалысын бақылаңыз. TRACE байланысты операцияларды істерге топтап, тәуекел себептерін көрсетеді.",
     "header.rows": "жол",
     "header.api": "API",
     "header.offlineDemo": "Офлайн-демо",
@@ -311,8 +347,7 @@ const DICT = {
     "upload.or": "немесе",
     "upload.openDemo": "Демо-файлды ашу",
     "upload.analyzing": "Талдау жүруде…",
-    "upload.demoDesc":
-      "Тізбектері, бөлшектеуі және жасырын схемалары бар дайын ойдан шығарылған транзакциялар жинағы",
+    "upload.demoDesc": "1 000 операция · 205 шот · 16 іс",
     "upload.footerEthical": "Автобұғаттау өшірілген · Барлық шешімді аналитик қабылдайды",
     "upload.errorTitle": "Файлды жүктеу мүмкін болмады",
     "upload.fileNotLoaded": "Файл жүктелмеді",
@@ -362,7 +397,7 @@ const DICT = {
     "kpi.totalAmount": "Жалпы сома",
     "kpi.toReview": "Тексеруге",
     "kpi.casesValue": "{count} іс",
-    "kpi.casesSubtitle": "{alerts} дабылдан · кезек −{pct}%",
+    "kpi.casesSubtitle": "{alerts} дабыл · кезек {pct}% қысқарды",
 
     // Tabs & filters
     "tab.cases": "Істер",
@@ -391,6 +426,7 @@ const DICT = {
     "tx.col.amount": "Сома",
     "tx.col.channel": "Арна",
     "tx.col.city": "Қала",
+    "risk.threshold": "Шек",
     "tx.col.risk": "Тәуекел",
     "tx.col.reason": "Негізгі себеп",
     "tx.col.case": "Іс",
@@ -421,7 +457,7 @@ const DICT = {
     "case.opsUnit": "оп.",
     "case.atmCashout": "шығару: ATM",
     "case.mediumTxBanner":
-      "Сондай-ақ орташа тәуекелді {count} операция (мүмкін емес орын ауыстыру) → Транзакцияларда ашу",
+      "Сондай-ақ орташа тәуекелді {count} операция → Транзакцияларда ашу",
     "case.guardTitle": "Жалған дабылдардан қорғау",
     "case.guardSalary": "{count} жалақы — 0 дабыл",
     "case.guardMerchants": "{count} дүкен — 0 дабыл",
@@ -553,11 +589,29 @@ const DICT = {
   },
 
   en: {
+    "assistant.inputs": "Draft inputs",
+    "assistant.local": "Generated from a template",
+    "upload.drop": "Drop a CSV here or choose a file",
+    "upload.columns": "8 required columns",
+    "upload.limit": "Up to 10 MB · UTF-8 · comma or semicolon",
+    "upload.pick": "Choose file",
+    "upload.sample": "Download sample CSV",
+    "upload.preview": "Demo preview",
+    "live.title": "Check transfer",
+    "live.hint": "Use anonymous data. Only history up to the selected time is included. This check leaves the dataset unchanged and moves no money.",
+    "live.offline": "Start the API and reopen the demo to run this check.",
+    "live.run": "Score transfer",
+    "live.context": "File transactions considered — {n}",
+    "live.monitor": "Monitor",
+    "live.review": "Refer to analyst",
+    "live.error": "Check the fields and the API connection.",
+    "live.duplicate": "That ID is already in the file.",
+    "live.expired": "Upload the file again after restarting the API.",
+    "kpi.ungrouped": "High-risk transfers outside cases — {n}",
     // Brand & header
     "brand.subtitle": "L1 Analyst Assistant",
     "brand.badge": "Editorial Investigation Console",
-    "brand.heroSubtitle":
-      "L1 analyst assistant: groups hundreds of alerts into structured cases and a transaction graph",
+    "brand.heroSubtitle": "Trace money across accounts. Upload transfers to group related activity into cases and inspect the reasons behind each score.",
     "header.rows": "rows",
     "header.api": "API",
     "header.offlineDemo": "Offline demo",
@@ -576,8 +630,7 @@ const DICT = {
     "upload.or": "or",
     "upload.openDemo": "Open demo file",
     "upload.analyzing": "Analyzing…",
-    "upload.demoDesc":
-      "Synthetic transaction dataset with chains, structuring, and hidden graph patterns",
+    "upload.demoDesc": "1,000 transactions · 205 accounts · 16 cases",
     "upload.footerEthical": "Auto-blocking disabled · All decisions are made by the analyst",
     "upload.errorTitle": "Could not load file",
     "upload.fileNotLoaded": "File not loaded",
@@ -627,7 +680,7 @@ const DICT = {
     "kpi.totalAmount": "Total volume",
     "kpi.toReview": "To review",
     "kpi.casesValue": "{count} cases",
-    "kpi.casesSubtitle": "from {alerts} alerts · −{pct}% queue",
+    "kpi.casesSubtitle": "{alerts} alerts · {pct}% fewer items",
 
     // Tabs & filters
     "tab.cases": "Cases",
@@ -656,6 +709,7 @@ const DICT = {
     "tx.col.amount": "Amount",
     "tx.col.channel": "Channel",
     "tx.col.city": "City",
+    "risk.threshold": "Threshold",
     "tx.col.risk": "Risk",
     "tx.col.reason": "Primary reason",
     "tx.col.case": "Case",
@@ -686,7 +740,7 @@ const DICT = {
     "case.opsUnit": "tx",
     "case.atmCashout": "cash-out: ATM",
     "case.mediumTxBanner":
-      "Also {count} medium-risk transactions (impossible travel) → open in Transactions",
+      "Also {count} medium-risk transactions → open in Transactions",
     "case.guardTitle": "False-positive protection",
     "case.guardSalary": "{count} payroll transfers — 0 alerts",
     "case.guardMerchants": "{count} merchants — 0 alerts",
@@ -846,4 +900,31 @@ export function reviewStatusLabel(lang, status) {
   if (status === "flagged") return t(lang, "review.flagged");
   if (status === "cleared") return t(lang, "review.cleared");
   return t(lang, "review.none");
+}
+
+
+// Short descriptions for scored transaction signals. The detailed wording
+// from the scoring report remains available in the original Russian.
+const signals = {
+  BASE: ["Қосымша тәуекел белгілері табылмады", "No elevated risk signals detected"],
+  NIGHT_ACTIVITY: ["Түнгі операция", "Night-time activity"],
+  AMOUNT_ANOMALY: ["Әдеттен тыс сома", "Unusual transfer amount"],
+  RAPID_BURST: ["Қысқа уақытта бірнеше аударым", "Multiple transfers in a short interval"],
+  BURST_VOLUME_ANOMALY: ["Серияның жалпы сомасы әдеттен жоғары", "Unusually large combined amount within a burst"],
+  TRANSIT_PASSTHROUGH: ["Түскен қаражат тез әрі қарай жіберілді", "Rapid onward transfer of incoming funds"],
+  NEAR_THRESHOLD_SINGLE: ["Сома дөңгелек шектен сәл төмен", "Amount just below a round threshold"],
+  STRUCTURING_SERIES: ["Шектен сәл төмен қайталанатын аударымдар", "Repeated transfers just below a threshold"],
+  MULTI_HOP_CHAIN: ["Бірнеше шот арқылы аударымдар тізбегі", "Chained transfers through several accounts"],
+  ATM_CHAIN_CASHOUT: ["Тізбектің соңында банкоматтан ақша алу", "ATM withdrawal at the end of a chain"],
+  CIRCULAR_CYCLE: ["Қаражат бастапқы шотқа қайтты", "Funds returned to the starting account"],
+  DIAMOND_SCATTER_GATHER: ["Бірнеше шотқа бөлініп, бір шотқа жиналды", "Funds split across accounts and reconverged"],
+  COLLECTOR_AND_DRAIN: ["Бірнеше шоттан ақша жиналып, әрі қарай жіберілді", "Funds collected from multiple accounts and sent onwards"],
+  IMPOSSIBLE_TRAVEL: ["Қалалар арасындағы уақыт өте қысқа", "Short interval between activity in different cities"],
+  CARD_GEO_SPEND_CONFIRMATION: ["Карта операциясы басқа қалада жасалды", "Card activity in a different city"],
+  NEW_ACCOUNT_CONTEXT: ["Басқа белгілермен бірге жаңа шот анықталды", "New account alongside other signals"],
+};
+
+export function signalText(reason, lang) {
+  if (lang === "ru") return reason?.text;
+  return signals[reason?.code]?.[lang === "kz" ? 0 : 1] ?? reason?.text;
 }

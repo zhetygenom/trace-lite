@@ -1,3 +1,4 @@
+import { signalText } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -176,7 +177,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
         parts.push(`Collection/cash-out (${sinks.map((p) => p.id).join(", ")}): receives aggregated inflows.`);
       }
       if (transits.length > 0) {
-        parts.push(`Transit (${transits.map((p) => p.id).join(", ")}): passes funds onward within ${formatDuration(activeCase.duration_min)}.`);
+        parts.push(`Transit (${transits.map((p) => p.id).join(", ")}): passes funds onward within ${formatDuration(activeCase.duration_min, lang)}.`);
       }
       if (victims.length > 0) {
         parts.push(`Possible payer (${victims.map((p) => p.id).join(", ")}): origin of incoming funds (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -192,7 +193,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
         parts.push(`Жинақтау/шығару нүктесі (${sinks.map((p) => p.id).join(", ")}): кіріс ағындарын өзіне жинайды.`);
       }
       if (transits.length > 0) {
-        parts.push(`Транзиттік делдал (${transits.map((p) => p.id).join(", ")}): қаражатты ${formatDuration(activeCase.duration_min)} ішінде әрі қарай өткізеді.`);
+        parts.push(`Транзиттік делдал (${transits.map((p) => p.id).join(", ")}): қаражатты ${formatDuration(activeCase.duration_min, lang)} ішінде әрі қарай өткізеді.`);
       }
       if (victims.length > 0) {
         parts.push(`Ықтимал төлеуші (${victims.map((p) => p.id).join(", ")}): бастапқы аударым көзі (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -207,7 +208,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
       parts.push(`Точка сбора/вывода (${sinks.map((p) => p.id).join(", ")}): аккумулирует входящий поток.`);
     }
     if (transits.length > 0) {
-      parts.push(`Транзит (${transits.map((p) => p.id).join(", ")}): пропускает средства дальше за ${formatDuration(activeCase.duration_min)}.`);
+      parts.push(`Транзит (${transits.map((p) => p.id).join(", ")}): пропускает средства дальше за ${formatDuration(activeCase.duration_min, lang)}.`);
     }
     if (victims.length > 0) {
       parts.push(`Возможный плательщик (${victims.map((p) => p.id).join(", ")}): источник входящих переводов (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -220,7 +221,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
   }
 
   if (questionKey === "priority") {
-    const leadReason = topReasons[0]?.text ? `«${topReasons[0].text}»` : null;
+    const leadReason = topReasons[0]?.text ? `«${signalText(topReasons[0], lang)}»` : null;
     if (lang === "en") {
       const target = primaryAcc
         ? `Start with ${primaryAcc.id} (risk ${Math.round(Number(primaryAcc.risk_score) || 0)}/100).`
@@ -364,8 +365,11 @@ export function CaseView({
   const bundleTransactions = bundle?.transactions;
 
   const cases = useMemo(
-    () => (Array.isArray(bundleCases) ? bundleCases : []),
-    [bundleCases]
+    () => (bundleCases ?? []).map((item) => ({
+      ...item,
+      title: lang === "ru" ? item.title : t(lang, `case.type.${item.type}`),
+    })),
+    [bundleCases, lang]
   );
 
   const accountMap = useMemo(() => {
@@ -432,7 +436,7 @@ export function CaseView({
   const activeCase = useMemo(() => {
     if (cases.length === 0) return null;
     if (selectedCaseId) {
-      const found = cases.find((c) => c.id === selectedCaseId);
+      const found = filteredCases.find((c) => c.id === selectedCaseId);
       if (found) return found;
     }
     return filteredCases[0] || cases[0];
@@ -502,7 +506,7 @@ export function CaseView({
     const ids = Array.isArray(activeCase.accounts) ? activeCase.accounts : [];
     return ids.map((id) => {
       const acc = accountMap.get(id);
-      if (acc) return acc;
+      if (acc) return { ...acc, ui_role: activeCase.roles?.[id] ?? acc.ui_role };
       return {
         id,
         risk_score: 0,
@@ -535,7 +539,7 @@ export function CaseView({
   };
 
   // Черновик справки
-  const activeExplain = activeCase ? explainByCase[activeCase.id] || null : null;
+  const activeExplain = activeCase ? explainByCase[`${lang}:${activeCase.id}`] || null : null;
   const explainLoading = Boolean(activeCase && explainLoadingCaseId === activeCase.id);
   const explainError =
     activeCase && explainErrorState.caseId === activeCase.id
@@ -553,9 +557,10 @@ export function CaseView({
       const data = await fetchExplain({
         datasetId: bundle.dataset_id,
         caseId: targetCaseId,
+        lang,
         bundle,
       });
-      setExplainByCase((prev) => ({ ...prev, [targetCaseId]: data }));
+      setExplainByCase((prev) => ({ ...prev, [`${lang}:${targetCaseId}`]: data }));
     } catch (err) {
       setExplainErrorState({
         caseId: targetCaseId,
@@ -746,7 +751,7 @@ export function CaseView({
           <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
         </div>
 
-        <RiskRuler score={activeScore} threshold={70} />
+        <RiskRuler lang={lang} score={activeScore} threshold={70} />
 
         {anyShortHistory && (
           <div>
@@ -772,9 +777,9 @@ export function CaseView({
           className="border-t-0"
           badge={
             <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
-              {totalPoints > 100
-                ? `${totalPoints} → 100`
-                : `${totalPoints} ${t(lang, "case.pointsUnit")}`}
+              {activeCase.peak_tx_id} · {totalPoints === activeScore
+                ? `${totalPoints} ${t(lang, "case.pointsUnit")}`
+                : `${activeScore}/100`}
             </span>
           }
         >
@@ -789,10 +794,10 @@ export function CaseView({
                   const pts = Math.max(0, Number(reason.points) || 0);
                   const widthPct = Math.max(8, Math.round((pts / maxReasonPoints) * 100));
                   return (
-                    <li key={reason.code || idx} className="space-y-1">
+                    <li key={`${reason.code}-${idx}`} className="space-y-1">
                       <div className="flex items-start justify-between gap-2 text-xs">
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                          {reason.text}
+                          <span title={reason.text}>{signalText(reason, lang)}</span>
                         </span>
                         <span className="font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7] shrink-0">
                           +{pts}
@@ -1049,7 +1054,7 @@ export function CaseView({
               {/* Подвал черновика */}
               <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
                 <div className="flex items-center justify-between gap-2">
-                  <span>{t(lang, "assistant.anonymized")}</span>
+                  <span>{t(lang, activeExplain.source === "llm" ? "assistant.anonymized" : "assistant.local")}</span>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1065,7 +1070,7 @@ export function CaseView({
                   activeExplain.sent_features.length > 0 && (
                     <details className="group">
                       <summary className="cursor-pointer select-none font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors duration-150">
-                        {t(lang, "assistant.whatSent")}
+                        {t(lang, activeExplain.source === "llm" ? "assistant.whatSent" : "assistant.inputs")}
                       </summary>
                       <dl className="mt-2 space-y-1 border-t border-[#E7E5E4] dark:border-[#232329] pt-2">
                         {activeExplain.sent_features.map((feat, idx) => (
@@ -1286,13 +1291,13 @@ export function CaseView({
               {/* Строка 3: чипы-метрики */}
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                  {formatAmount(c.total_in)} → {formatAmount(c.total_out)}
+                  {["structuring", "night_burst"].includes(c.type) ? formatAmount(c.total_out) : `${formatAmount(c.total_in)} → ${formatAmount(c.total_out)}`}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
                   {c.n_tx} {t(lang, "case.opsUnit")}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                  {formatDuration(c.duration_min)}
+                  {formatDuration(c.duration_min, lang)}
                 </span>
                 {showAtm && (
                   <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
@@ -1304,7 +1309,7 @@ export function CaseView({
               {/* Строка 4: главная причина */}
               {c.top_reasons?.[0]?.text && (
                 <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93] line-clamp-1">
-                  {c.top_reasons[0].text}
+                  <span title={c.top_reasons[0].text}>{signalText(c.top_reasons[0], lang)}</span>
                 </p>
               )}
 

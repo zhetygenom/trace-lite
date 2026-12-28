@@ -17,7 +17,7 @@ import {
   formatDuration,
   formatPercent,
 } from "../lib/data";
-import { riskLabel, t } from "../lib/i18n";
+import { riskLabel, signalText, t } from "../lib/i18n";
 
 const RISK_BADGE_STYLES = {
   low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
@@ -30,6 +30,7 @@ const TRANSPOSED_MOBILE_LAYOUTS = new Set([
   "diamond",
   "collector",
   "fanout",
+  "night_burst",
 ]);
 
 const CIRCLED_STEPS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
@@ -165,7 +166,7 @@ function intersectNodeBorder(nodePos, dirX, dirY, isAccount, nodeW, nodeH, pad) 
   };
 }
 
-function buildEdgeLabel(edge) {
+function buildEdgeLabel(edge, lang) {
   const hasStep = edge.step !== null && edge.step !== undefined;
   let line1 = formatAmount(edge.amount);
   if (hasStep) {
@@ -180,7 +181,7 @@ function buildEdgeLabel(edge) {
   } else {
     const parts = [];
     if (edge.delta_min !== null && edge.delta_min !== undefined) {
-      parts.push(formatDuration(edge.delta_min));
+      parts.push(formatDuration(edge.delta_min, lang));
     }
     if (edge.pass_pct !== null && edge.pass_pct !== undefined) {
       parts.push(formatPercent(edge.pass_pct));
@@ -243,7 +244,7 @@ export function GraphCanvas({
   const isSameGraph = viewState.graphKey === graphKey;
   const graphSteps = graph?.steps;
   const graphNodes = graph?.nodes;
-  const graphEdges = graph?.edges;
+  const [activeLink, setActiveLink] = useState(null);
   const steps = useMemo(
     () => (Array.isArray(graphSteps) ? graphSteps : []),
     [graphSteps]
@@ -254,6 +255,8 @@ export function GraphCanvas({
   const currentStep = isSameGraph
     ? Math.min(Math.max(1, viewState.currentStep), Math.max(1, steps.length))
     : 1;
+  const graphEdges = isStepMode && graph?.step_edges ? graph.step_edges : graph?.edges;
+  const compactLabels = graph?.kind === "account" && graphEdges?.length > 12;
   const zoom = isSameGraph ? viewState.zoom : DEFAULT_ZOOM;
 
   const updateViewState = useCallback(
@@ -343,6 +346,7 @@ export function GraphCanvas({
     if (!svgEl) return undefined;
 
     const handleWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       updateViewState((base) => ({
@@ -361,8 +365,10 @@ export function GraphCanvas({
   }, [updateViewState, loading, graph]);
 
   const isAccountGraph = graph?.kind === "account";
-  const vbW = isMobile ? 620 : 1180;
-  const vbH = isMobile ? 880 : 560;
+  const vbW = isMobile ? (graph?.layout === "diamond" ? 500 : 620) : 1180;
+  const isSeries = graph?.layout === "structuring";
+  const isLinear = isSeries || (graph?.layout === "chain" && !isMobile);
+  const vbH = isLinear ? 200 : isMobile ? (graph?.layout === "diamond" ? 760 : 960) : compactLabels ? 760 : 560;
   const nodeW = isMobile ? 112 : 124;
   const nodeH = isMobile ? 46 : 50;
   const shouldTranspose =
@@ -376,8 +382,8 @@ export function GraphCanvas({
   // Координаты узлов в системе viewBox
   const { positionedNodes, nodePosMap } = useMemo(() => {
     const rawNodes = Array.isArray(graphNodes) ? graphNodes : [];
-    const padX = isAccountGraph ? 64 : Math.ceil(nodeW / 2) + 26;
-    const padY = isAccountGraph ? 64 : Math.ceil(nodeH / 2) + 32;
+    const padX = isAccountGraph ? 32 : isMobile ? 30 : 16;
+    const padY = isAccountGraph ? 36 : 24;
     const usableW = Math.max(100, vbW - padX * 2);
     const usableH = Math.max(100, vbH - padY * 2);
 
@@ -396,7 +402,7 @@ export function GraphCanvas({
     });
 
     return { positionedNodes: list, nodePosMap: map };
-  }, [graphNodes, isAccountGraph, nodeW, nodeH, vbW, vbH, shouldTranspose]);
+  }, [graphNodes, isAccountGraph, isMobile, vbW, vbH, shouldTranspose]);
 
   // Активный шаг и достигнутые узлы в режиме «По шагам»
   const activeStepObj = useMemo(() => {
@@ -549,16 +555,30 @@ export function GraphCanvas({
         !isCurrentStep &&
         (edge.step === null || edge.step === undefined || Number(edge.step) > currentStep);
 
-      const { line1, line2 } = buildEdgeLabel(edge);
+      if (graph?.step_edges && isStepMode && !isCurrentStep) continue;
+      if (graph?.layout === "collector" && edge.delta_min == null) {
+        // Keep labels near the payers instead of stacking them at the hub.
+        labelX = src.x * .68 + dst.x * .32;
+        labelY = src.y * .68 + dst.y * .32;
+      }
+      const connector = graph?.layout === "chain"
+        ? { x: labelX, y: labelY }
+        : null;
+      if (connector) {
+        if (shouldTranspose) labelX += edge.step % 2 ? -100 : 100;
+        else labelY += edge.step % 2 ? -52 : 52;
+      }
+      const { line1, line2 } = buildEdgeLabel(edge, lang);
       const pillW = Math.max(
         54,
-        Math.ceil(Math.max(line1.length * 5.8, line2.length * 4.9) + 12)
+        Math.ceil(Math.max(line1.length * 6.7, line2.length * 5.9) + 12)
       );
-      const pillH = line2 ? 27 : 16;
+      const pillH = line2 ? 32 : 20;
 
       items.push({
         edge,
         pathD,
+        connector,
         labelX,
         labelY,
         line1,
@@ -580,6 +600,10 @@ export function GraphCanvas({
     return items;
   }, [
     graphEdges,
+    graph?.layout,
+    shouldTranspose,
+    graph?.step_edges,
+    lang,
     nodePosMap,
     isAccountGraph,
     nodeW,
@@ -591,7 +615,7 @@ export function GraphCanvas({
 
   // Перетаскивание полотна (pan)
   const handlePointerDown = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (e.pointerType === "touch" && zoom.scale <= 1)) return;
     if (e.target.closest("[data-graph-interactive='true']")) return;
     dragRef.current = {
       pointerId: e.pointerId,
@@ -802,13 +826,15 @@ export function GraphCanvas({
             ref={svgRef}
             viewBox={`${viewBoxX} ${viewBoxY} ${viewBoxW} ${viewBoxH}`}
             preserveAspectRatio="xMidYMid meet"
-            role="img"
+            role="group"
             aria-label={resolvedTitle}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="block w-full h-[480px] sm:h-[460px] select-none touch-none cursor-grab active:cursor-grabbing"
+            className={cx("block w-full select-none cursor-grab active:cursor-grabbing",
+              zoom.scale > 1 ? "touch-none" : "touch-pan-y",
+              isLinear ? "h-[150px] sm:h-[190px]" : compactLabels ? "h-[560px]" : "h-[480px] sm:h-[460px]")}
           >
             <defs>
               {Object.entries(RISK_STROKE_COLORS).map(([lvl, color]) => (
@@ -864,16 +890,34 @@ export function GraphCanvas({
                 const markerId = isCurrentStep
                   ? `${markerPrefix}-arrow-active`
                   : `${markerPrefix}-arrow-${riskLevel}`;
-                const opacity = isFutureStep ? 0.15 : 1;
+                const highlighted = activeLink === edge.id;
+                const opacity = isFutureStep ? 0.15 : compactLabels && activeLink && !highlighted ? 0.18 : 1;
+                const open = () => {
+                  if (graph?.step_edges && !isStepMode) setMode("steps");
+                  else onEdgeClick?.(edge);
+                };
 
                 return (
                   <g
                     key={edge.id}
                     data-graph-interactive="true"
                     opacity={opacity}
+                    role="button"
+                    aria-label={`${edge.source} → ${edge.target} · ${line1}`}
+                    tabIndex={0}
+                    onFocus={() => setActiveLink(edge.id)}
+                    onBlur={() => setActiveLink(null)}
+                    onMouseEnter={() => setActiveLink(edge.id)}
+                    onMouseLeave={() => setActiveLink(null)}
+                    onKeyDown={(event) => {
+                      if (["Enter", " "].includes(event.key)) {
+                        event.preventDefault();
+                        open();
+                      }
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onEdgeClick?.(edge);
+                      open();
                     }}
                     className={onEdgeClick ? "cursor-pointer" : undefined}
                   >
@@ -895,8 +939,11 @@ export function GraphCanvas({
                       style={!isStepMode ? { animationDelay: `${Math.min(edgeIdx, 8) * 55 + 80}ms` } : undefined}
                     />
 
-                    {/* Подпись на компактной подложке (повышенная контрастность) */}
-                    <g transform={`translate(${labelX}, ${labelY})`}>
+                    {item.connector && (
+                      <line x1={item.connector.x} y1={item.connector.y} x2={labelX} y2={labelY}
+                        stroke={strokeColor} strokeWidth={1.2} strokeDasharray="3 3" />
+                    )}
+                    <g visibility={compactLabels && !highlighted ? "hidden" : "visible"} transform={`translate(${labelX}, ${labelY})`}>
                       <rect
                         x={-pillW / 2}
                         y={-pillH / 2}
@@ -913,9 +960,9 @@ export function GraphCanvas({
                       />
                       <text
                         x={0}
-                        y={line2 ? -2.5 : 3}
+                        y={line2 ? -3 : 4}
                         textAnchor="middle"
-                        fontSize={9.5}
+                        fontSize={11.5}
                         fontWeight={600}
                         className={cx(
                           "tabular-nums",
@@ -931,7 +978,7 @@ export function GraphCanvas({
                           x={0}
                           y={9}
                           textAnchor="middle"
-                          fontSize={8.5}
+                          fontSize={10}
                           className="tabular-nums fill-[#57534E] dark:fill-[#D4D4D8]"
                         >
                           {line2}
@@ -1162,6 +1209,18 @@ export function GraphCanvas({
         )}
       </div>
 
+      {isSeries && !isStepMode && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 px-4 pb-4">
+          {graph.step_edges?.map(edge => (
+            <button key={edge.id} type="button" onClick={() => goToStep(edge.step)}
+              className="rounded-lg border border-[var(--border-subtle)] px-2 py-3 hover:border-[#E5484D] focus-visible:outline-[#E5484D] cursor-pointer tabular-nums">
+              <span className="block text-xs text-[var(--text-muted)]">{formatStepGlyph(edge.step)} · {extractTimeHHMM(edge.ts)}</span>
+              <strong className="mt-1 block text-sm">{formatAmount(edge.amount)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Панель пошагового воспроизведения */}
       {isStepMode && (
         <div className="px-4 py-3.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D]/60 space-y-3">
@@ -1347,11 +1406,11 @@ export function GraphCanvas({
                           : "text-[#57534E] dark:text-[#8E8E93]";
                     return (
                       <li
-                        key={reason?.code || idx}
+                        key={`${reason?.code}-${idx}`}
                         className="flex items-start justify-between gap-2 text-xs"
                       >
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                          {reason?.text || reason?.code || "Фактор риска"}
+                          {signalText(reason, lang) || reason?.code}
                         </span>
                         <span className={cx("font-semibold tabular-nums shrink-0", ptsClass)}>
                           {formatPoints(pts)}
