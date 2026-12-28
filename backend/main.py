@@ -1,7 +1,7 @@
 import csv
 import io
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from hashlib import sha256
 
 from dotenv import load_dotenv
@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
 
 from .bundle import ROOT, DEMO, build_bundle
-from .ai_explainer import explain
+from .ai_explainer import explain, ask_case
 from .graph_service import build_account_graph
 from .scoring import score_transactions, load_transactions
 
@@ -81,8 +81,15 @@ class Transaction(BaseModel):
 
 class RequestDraft(BaseModel):
     dataset_id: str = "demo"
-    case_id: str | None = None
-    account: str | None = None
+    case_id: Optional[str] = None
+    account: Optional[str] = None
+    lang: Literal["ru", "kz", "en"] = "ru"
+
+
+class RequestAsk(BaseModel):
+    dataset_id: str = "demo"
+    case_id: str
+    question: str = Field(min_length=1, max_length=500)
     lang: Literal["ru", "kz", "en"] = "ru"
 
 
@@ -223,6 +230,12 @@ def graph(
 def draft(body: RequestDraft):
     bundle = target(body.dataset_id, body.case_id, body.account)
     return explain(bundle, body.case_id, body.account, body.lang)
+
+
+@app.post("/api/ask")
+def ask(body: RequestAsk):
+    bundle = target(body.dataset_id, body.case_id, None)
+    return ask_case(bundle, body.case_id, body.question, body.lang)
 
 
 @app.get("/api/results.csv")

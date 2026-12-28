@@ -383,7 +383,7 @@ export function GraphCanvas({
   // Координаты узлов в системе viewBox
   const { positionedNodes, nodePosMap } = useMemo(() => {
     const rawNodes = Array.isArray(graphNodes) ? graphNodes : [];
-    const padX = isAccountGraph ? 32 : isMobile ? 30 : 16;
+    const padX = isAccountGraph ? 32 : isMobile ? 44 : 16;
     const padY = isAccountGraph ? 36 : 24;
     const usableW = Math.max(100, vbW - padX * 2);
     const usableH = Math.max(100, vbH - padY * 2);
@@ -566,7 +566,7 @@ export function GraphCanvas({
         ? { x: labelX, y: labelY }
         : null;
       if (connector) {
-        if (shouldTranspose) labelX += edge.step % 2 ? -100 : 100;
+        if (shouldTranspose) labelX += edge.step % 2 ? -62 : 62;
         else labelY += edge.step % 2 ? -52 : 52;
       }
       const { line1, line2 } = buildEdgeLabel(edge, lang);

@@ -35,7 +35,7 @@ import {
   SkeletonBlock,
 } from "./ui";
 import { GraphCanvas } from "./GraphCanvas";
-import { fetchExplain, fetchGraph, formatAmount } from "../lib/data";
+import { askCaseQuestion, fetchExplain, fetchGraph, formatAmount } from "../lib/data";
 import {
   formatDurationLocalized,
   localizeCaseTitle,
@@ -1055,7 +1055,7 @@ export function CaseView({
 
   const activeCustomEntry = activeCase ? customAnswerByCase[activeCase.id] || null : null;
 
-  const handleAskCustomQuestion = (e) => {
+  const handleAskCustomQuestion = async (e) => {
     e.preventDefault();
     const trimmed = customQuestion.trim();
     if (!trimmed || !activeCase || qaThinking) return;
@@ -1064,14 +1064,23 @@ export function CaseView({
     const targetLang = lang;
     setQaThinking(true);
     setCustomQuestion("");
-    window.setTimeout(() => {
-      const answer = buildCustomCaseAnswer(trimmed, targetCase, targetParticipants, targetLang);
+    try {
+      const apiRes = await askCaseQuestion({
+        datasetId: bundle?.dataset_id,
+        caseId: targetCase.id,
+        question: trimmed,
+        lang: targetLang,
+        bundle,
+      });
+      const answer = apiRes?.answer || buildCustomCaseAnswer(trimmed, targetCase, targetParticipants, targetLang);
+      const source = apiRes?.source || "template";
       setCustomAnswerByCase((prev) => ({
         ...prev,
-        [targetCase.id]: { question: trimmed, answer },
+        [targetCase.id]: { question: trimmed, answer, source },
       }));
+    } finally {
       setQaThinking(false);
-    }, 420);
+    }
   };
 
   const renderExplainSection = () => (
@@ -1343,9 +1352,14 @@ export function CaseView({
             )}
 
             {!qaThinking && activeCustomEntry && (
-              <div className="rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 p-3 space-y-1 text-xs animate-fade-up">
-                <div className="font-medium text-[#111113] dark:text-[#F5F5F7]">
-                  {activeCustomEntry.question}
+              <div className="rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 p-3 space-y-1.5 text-xs animate-fade-up">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#111113] dark:text-[#F5F5F7]">
+                    {activeCustomEntry.question}
+                  </span>
+                  <span className="text-[10px] shrink-0 text-[#78716C] dark:text-[#8E8E93]">
+                    {activeCustomEntry.source === "llm" ? t(lang, "assistant.sourceLlm") : t(lang, "assistant.sourceTemplate")}
+                  </span>
                 </div>
                 <p className="leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
                   {activeCustomEntry.answer}
@@ -1605,7 +1619,7 @@ export function CaseView({
             )}
           >
             {/* Mobile: липкая шапка «← Дела» + заголовок + бейдж + подвкладки */}
-            <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 pt-2 pb-2.5 mb-3 bg-[#FAF9F6]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#E7E5E4] dark:border-[#232329] space-y-2.5">
+            <div className="md:hidden sticky top-14 z-20 -mx-4 px-4 pt-2 pb-2.5 mb-3 bg-[#FAF9F6]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#E7E5E4] dark:border-[#232329] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"

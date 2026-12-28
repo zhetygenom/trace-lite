@@ -10,6 +10,7 @@ import {
   CreditCard,
   Database,
   Download,
+  FileText,
   Flag,
   Globe,
   Info,
@@ -21,6 +22,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Upload,
@@ -29,6 +31,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { exportShiftDossierHtml } from "./lib/dossier";
 import {
   downloadResultsCsv,
   fetchGraph,
@@ -439,7 +442,7 @@ function LevelSegment({ value, onChange, ariaLabel, lang }) {
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex rounded-lg border border-[#EAE6DF] dark:border-[#232329] overflow-hidden shrink-0"
+      className="inline-flex max-w-full overflow-x-auto rounded-lg border border-[#EAE6DF] dark:border-[#232329] shrink-0"
     >
       {LEVEL_FILTER_KEYS.map((key, idx) => {
         const active = value === key;
@@ -450,7 +453,7 @@ function LevelSegment({ value, onChange, ariaLabel, lang }) {
             onClick={() => onChange(key)}
             aria-pressed={active}
             className={cx(
-              "min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
+              "min-h-[40px] sm:min-h-[36px] px-2 sm:px-3 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
               idx > 0 && "border-l border-[#EAE6DF] dark:border-[#232329]",
               active
                 ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
@@ -554,6 +557,8 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [calibratorOpen, setCalibratorOpen] = useState(false);
+  const [riskThreshold, setRiskThreshold] = useState(70);
 
   // Command Palette (⌘K / Ctrl+K)
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -1678,24 +1683,11 @@ export default function App() {
             </span>
           </div>
 
-          {/* Центр: чип файла и индикатор режима */}
+          {/* Центр: статус API + What-If калибратор порога + экспорт L2-досье смены */}
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             {bundle && (
               <div
-                title={`${localizeFileName(bundle.file_name || "transactions.csv", lang)} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
-                className="hidden 2xl:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[230px]"
-              >
-                <span className="truncate font-medium">{localizeFileName(bundle.file_name || "transactions.csv", lang)}</span>
-                <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
-                <span className="tabular-nums whitespace-nowrap text-[#57534E] dark:text-[#8E8E93]">
-                  {formatInt(summary?.n_tx)} {t(lang, "header.rows")}
-                </span>
-              </div>
-            )}
-
-            {bundle && (
-              <div
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
                 title={isApiMode ? t(lang, "header.apiTitle") : t(lang, "header.offlineDemoTitle")}
               >
                 <span
@@ -1707,6 +1699,41 @@ export default function App() {
                 />
                 <span>{isApiMode ? t(lang, "header.api") : t(lang, "header.offlineDemo")}</span>
               </div>
+            )}
+
+            {bundle && (
+              <button
+                type="button"
+                onClick={() => setCalibratorOpen(true)}
+                className={cx(
+                  "hidden md:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium border transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0 tabular-nums",
+                  riskThreshold !== 70
+                    ? "bg-[#E5484D]/10 border-[#E5484D]/40 text-[#E5484D]"
+                    : "bg-[#F5F4F0] dark:bg-[#1A1A1F] border-[#EAE6DF] dark:border-[#232329] text-[#1A1918] dark:text-[#F5F5F7] hover:border-[#D6D3D1] dark:hover:border-[#3A3A44]"
+                )}
+                title={lang === "en" ? "What-If risk threshold simulator" : lang === "kz" ? "What-If тәуекел шегінің калибраторы" : "What-If калибратор порога риска"}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#E5484D] shrink-0" aria-hidden="true" />
+                <span>
+                  {lang === "en" ? `Threshold ≥ ${riskThreshold}` : lang === "kz" ? `Шек ≥ ${riskThreshold}` : `Порог ≥ ${riskThreshold}`}
+                </span>
+                <span className="hidden lg:inline text-[#78716C] dark:text-[#8E8E93]">·</span>
+                <span className="hidden lg:inline text-[#57534E] dark:text-[#D1D1D6]">
+                  {formatInt(transactions.filter((tx) => (Number(tx.risk_score) || 0) >= riskThreshold).length)}
+                </span>
+              </button>
+            )}
+
+            {bundle && (
+              <button
+                type="button"
+                onClick={() => exportShiftDossierHtml({ bundle, reviews, threshold: riskThreshold, lang })}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#1A1918] dark:text-[#F5F5F7] hover:border-[#E5484D]/50 hover:text-[#E5484D] transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                title={lang === "en" ? "Export printable L2 shift dossier (HTML/PDF)" : lang === "kz" ? "L2 ауысым досьесін экспорттау (HTML/PDF)" : "Скачать печатное досье смены для L2 (HTML/PDF)"}
+              >
+                <FileText className="w-3.5 h-3.5 text-[#E5484D] shrink-0" aria-hidden="true" />
+                <span>{lang === "en" ? "L2 Dossier" : lang === "kz" ? "L2 Досье" : "Досье L2"}</span>
+              </button>
             )}
           </div>
 
@@ -2102,10 +2129,10 @@ export default function App() {
               </Card>
             )}
 
-            {/* Вкладки: mobile (липкий сегмент grid-cols-3) */}
+            {/* Вкладки: mobile (сегмент grid-cols-3 без конфликта со sticky-шапкой дела) */}
             <nav
               aria-label={t(lang, "tab.aria")}
-              className="sm:hidden sticky top-14 z-20 -mx-4 px-4 py-2 bg-[#FBF9F5]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#EAE6DF] dark:border-[#232329]"
+              className="sm:hidden -mx-4 px-4 py-2 bg-[#FBF9F5] dark:bg-[#0B0B0D] border-b border-[#EAE6DF] dark:border-[#232329]"
             >
               <div className="grid grid-cols-3 rounded-lg border border-[#EAE6DF] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]">
                 {tabs.map((tab, idx) => {
@@ -2427,6 +2454,34 @@ export default function App() {
               className="w-full justify-start"
             >
               {t(lang, "cmd.btn")}
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={SlidersHorizontal}
+              disabled={!bundle}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setCalibratorOpen(true);
+              }}
+              className="w-full justify-start"
+            >
+              {lang === "en" ? `What-If Threshold (≥ ${riskThreshold})` : lang === "kz" ? `What-If шегі (≥ ${riskThreshold})` : `Калибратор порога (≥ ${riskThreshold})`}
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={FileText}
+              disabled={!bundle}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                exportShiftDossierHtml({ bundle, reviews, threshold: riskThreshold, lang });
+              }}
+              className="w-full justify-start"
+            >
+              {lang === "en" ? "Export L2 Shift Dossier" : lang === "kz" ? "L2 ауысым досьесін жүктеу" : "Скачать досье смены L2"}
             </Button>
 
             <Button
@@ -2828,7 +2883,7 @@ export default function App() {
       {streamToasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm space-y-2.5 pointer-events-none"
+          className="fixed bottom-20 md:bottom-4 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm space-y-2.5 pointer-events-none"
         >
           {streamToasts.map((item) => {
             const { toastId, tx, linkedCase, suggestionKey } = item;
@@ -3130,6 +3185,155 @@ export default function App() {
                   )}
                 </div>
               )}
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* Модалка What-If калибратора порога риска */}
+      <Modal
+        open={calibratorOpen}
+        onClose={() => setCalibratorOpen(false)}
+        title={lang === "en" ? "What-If Risk Threshold Calibrator" : lang === "kz" ? "What-If тәуекел шегінің калибраторы" : "What-If калибратор порога риска"}
+        maxWidth="max-w-xl"
+      >
+        {(() => {
+          const baseAlerts = transactions.filter((tx) => (Number(tx.risk_score) || 0) >= 70).length;
+          const curAlerts = transactions.filter((tx) => (Number(tx.risk_score) || 0) >= riskThreshold).length;
+          const curCases = cases.filter((c) => (Number(c.score) || 0) >= riskThreshold);
+          const deltaPct = baseAlerts > 0 ? Math.round(((curAlerts - baseAlerts) / baseAlerts) * 100) : 0;
+          const queueRed = curAlerts > 0 ? Math.max(0, Math.round(((curAlerts - curCases.length) / curAlerts) * 1000) / 10) : 0;
+          const presets = [
+            { v: 60, label: lang === "en" ? "60 · Strict" : lang === "kz" ? "60 · Қатаң" : "60 · Строгий" },
+            { v: 70, label: lang === "en" ? "70 · Default" : lang === "kz" ? "70 · Базалық" : "70 · Базовый" },
+            { v: 80, label: lang === "en" ? "80 · L1 Focus" : lang === "kz" ? "80 · L1 фокус" : "80 · Фокус L1" },
+            { v: 90, label: lang === "en" ? "90 · Critical" : lang === "kz" ? "90 · Сыни" : "90 · Критичный" },
+          ];
+          const byType = new Map();
+          for (const c of curCases) {
+            const k = c.type || "chain";
+            byType.set(k, (byType.get(k) || 0) + 1);
+          }
+
+          return (
+            <div className="space-y-4">
+              <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#8E8E93]">
+                {lang === "en"
+                  ? "Simulate how changing the alert threshold impacts the L1 analyst queue on the current dataset without modifying results.csv."
+                  : lang === "kz"
+                    ? "Ағымдағы деректерде дабыл шегін өзгерту L1-аналитик кезегіне қалай әсер ететінін тексеріңіз (results.csv өзгермейді)."
+                    : "Смоделируйте, как изменение порога тревоги меняет нагрузку на очередь L1-аналитиков на текущем файле (без изменения results.csv)."}
+              </p>
+
+              <div className="rounded-xl border border-[#EAE6DF] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#57534E] dark:text-[#8E8E93]">
+                    {lang === "en" ? "Alert threshold" : lang === "kz" ? "Дабыл шегі" : "Порог тревоги"}
+                  </span>
+                  <span className="font-mono text-lg font-semibold text-[#E5484D] tabular-nums">
+                    ≥ {riskThreshold} / 100
+                  </span>
+                </div>
+
+                <input
+                  type="range"
+                  min={40}
+                  max={95}
+                  step={5}
+                  value={riskThreshold}
+                  onChange={(e) => setRiskThreshold(Number(e.target.value))}
+                  className="w-full accent-[#E5484D] cursor-pointer"
+                />
+
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((p) => (
+                    <button
+                      key={p.v}
+                      type="button"
+                      onClick={() => setRiskThreshold(p.v)}
+                      className={cx(
+                        "px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer",
+                        riskThreshold === p.v
+                          ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
+                          : "bg-white text-[#57534E] border-[#EAE6DF] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329]"
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-lg border border-[#EAE6DF] dark:border-[#232329] p-3">
+                  <div className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                    {lang === "en" ? "Alerts" : lang === "kz" ? "Дабылдар" : "Тревоги"}
+                  </div>
+                  <div className="mt-1 text-xl font-semibold tabular-nums text-[#E5484D]">
+                    {formatInt(curAlerts)}
+                  </div>
+                  <div className="text-[11px] tabular-nums text-[#57534E] dark:text-[#8E8E93]">
+                    {deltaPct === 0 ? "0% vs 70" : `${deltaPct > 0 ? "+" : ""}${deltaPct}% vs 70`}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#EAE6DF] dark:border-[#232329] p-3">
+                  <div className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                    {lang === "en" ? "Cases" : lang === "kz" ? "Істер" : "Дела"}
+                  </div>
+                  <div className="mt-1 text-xl font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
+                    {formatInt(curCases.length)}
+                  </div>
+                  <div className="text-[11px] tabular-nums text-[#57534E] dark:text-[#8E8E93]">
+                    {lang === "en" ? `of ${cases.length}` : lang === "kz" ? `${cases.length} ішінен` : `из ${cases.length}`}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#EAE6DF] dark:border-[#232329] p-3">
+                  <div className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                    {lang === "en" ? "Queue cut" : lang === "kz" ? "Кезек азаюы" : "Сжатие очереди"}
+                  </div>
+                  <div className="mt-1 text-xl font-semibold tabular-nums text-emerald-700 dark:text-[#30A46C]">
+                    −{queueRed}%
+                  </div>
+                  <div className="text-[11px] text-[#57534E] dark:text-[#8E8E93]">
+                    L1 triage
+                  </div>
+                </div>
+              </div>
+
+              {byType.size > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from(byType.entries()).map(([typeKey, cnt]) => (
+                    <span
+                      key={typeKey}
+                      className="rounded-md bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2 py-1 text-xs text-[#57534E] dark:text-[#D1D1D6] tabular-nums"
+                    >
+                      {t(lang, `case.type.${typeKey}`)}: <strong>{cnt}</strong>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EAE6DF] dark:border-[#232329]">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={riskThreshold === 70}
+                  onClick={() => setRiskThreshold(70)}
+                >
+                  {lang === "en" ? "Reset to 70" : lang === "kz" ? "70-ке қайтару" : "Сбросить на 70"}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={FileText}
+                  onClick={() => {
+                    exportShiftDossierHtml({ bundle, reviews, threshold: riskThreshold, lang });
+                    setCalibratorOpen(false);
+                  }}
+                >
+                  {lang === "en" ? `Export L2 Dossier (≥ ${riskThreshold})` : lang === "kz" ? `L2 Досье (≥ ${riskThreshold})` : `Скачать досье L2 (≥ ${riskThreshold})`}
+                </Button>
+              </div>
             </div>
           );
         })()}

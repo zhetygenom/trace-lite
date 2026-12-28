@@ -228,3 +228,123 @@ def explain(
             pass
     draft["unknowns"] = [unknown]
     return dict(source=source, draft=draft, sent_features=features)
+
+
+def ask_case(bundle, case_id, question, lang="ru"):
+    idx = ("ru", "kz", "en").index(lang)
+    case = next(c for c in bundle["cases"] if c["id"] == case_id)
+    ids = set(case.get("tx_ids") or [])
+    rows = [t for t in bundle["transactions"] if t["id"] in ids]
+    if not rows:
+        accs = set(case.get("accounts") or [])
+        rows = [
+            t
+            for t in bundle["transactions"]
+            if t.get("case_id") == case_id
+            or (t["sender"] in accs and t["receiver"] in accs)
+        ]
+
+    ordered_accs = list(case.get("accounts") or [])
+    alias = {acc: f"A{i + 1}" for i, acc in enumerate(ordered_accs)}
+    roles = case.get("roles") or {}
+    role_summary = [
+        f"{alias[acc]} ({roles.get(acc, 'neutral')})" for acc in ordered_accs
+    ]
+    steps_summary = []
+    for t in sorted(rows, key=lambda r: r.get("ts", ""))[:12]:
+        s = alias.get(t["sender"], "A?")
+        r = alias.get(t["receiver"], "A?")
+        steps_summary.append(
+            f"{s} -> {r}: {t['amount']} KZT via {t.get('channel', '?')} ({t.get('ts', '')})"
+        )
+
+    context = dict(
+        scheme=SCENARIOS.get(case.get("type"), (case.get("type", "unknown"),) * 3)[idx],
+        risk_score=case.get("score", 0),
+        n_tx=case.get("n_tx", len(rows)),
+        duration_min=case.get("duration_min", 0),
+        total_in=case.get("total_in", 0),
+        total_out=case.get("total_out", 0),
+        retention_pct=case.get("retention_pct", 0),
+        channels=list(case.get("channels") or []),
+        participants=role_summary,
+        steps=steps_summary,
+        unknowns=TEXT[lang][3],
+    )
+
+    clean_q = str(question or "").strip()[:500]
+    gemini = os.getenv("GEMINI_API_KEY")
+    key = gemini or os.getenv("OPENAI_API_KEY") or os.getenv("AI_API_KEY")
+
+    if key and key != "your_api_key_here":
+        import httpx
+
+        lang_name = dict(ru="Russian", kz="Kazakh", en="English")[lang]
+        prompt = (
+            f"You are an L1 bank anti-fraud analyst assistant. Answer the analyst's question in {lang_name} "
+            "concisely (2-4 sentences) using ONLY the anonymized case context below. "
+            "Rules: never accuse anyone of crime/fraud, never recommend automatic blocking, never invent KYC/IP/device data. "
+            "If the question asks about data not in the file (KYC, payment purpose, real names, external origin), state clearly that this data is unavailable in the CSV. "
+            "If the question is off-topic or meaningless gibberish, politely say you can only answer questions about this case's transactions, roles, timing, and risk signals.\n\n"
+            f"Case context: {json.dumps(context, ensure_ascii=False)}\n"
+            f"Analyst question: {clean_q}"
+        )
+        try:
+            if gemini or not os.getenv("OPENAI_API_KEY"):
+                model = os.getenv("AI_MODEL", "gemini-2.5-flash")
+                response = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": key},
+                    timeout=10,
+                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                )
+                response.raise_for_status()
+                answer = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+            else:
+                response = httpx.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + key},
+                    timeout=10,
+                    json={
+                        "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                        "messages": [{"role": "user", "content": prompt}],
+                    },
+                )
+                response.raise_for_status()
+                answer = response.json()["choices"][0]["message"]["content"].strip()
+
+            if answer and not re.search(
+                "мошенн|винов|преступ|блокир|fraudster|guilty|criminal|алаяқ|кінәлі|қылмыскер|бұғат",
+                answer,
+                re.I,
+            ):
+                return dict(source="llm", answer=answer)
+        except (
+            httpx.HTTPError,
+            httpx.InvalidURL,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+        ):
+            pass
+
+    q_low = clean_q.lower()
+    if re.search(r"откуда|источник|начал|origin|source|where|қайдан|бастау", q_low):
+        payers = [acc for acc in ordered_accs if roles.get(acc) == "victim"] or ordered_accs[:1]
+        sinks = [acc for acc in ordered_accs if roles.get(acc) == "sink"]
+        if lang == "en":
+            ans = f"Within this CSV, the flow starts from {', '.join(payers)} ({case.get('total_in', 0):,.0f} ₸) and reaches {', '.join(sinks) or 'the final node'} ({case.get('total_out', 0):,.0f} ₸). The external source of funds before this file and KYC/payment purpose are not present in the export."
+        elif lang == "kz":
+            ans = f"Осы CSV ішінде ағын {', '.join(payers)} шотынан ({case.get('total_in', 0):,.0f} ₸) басталып, {', '.join(sinks) or 'соңғы шотқа'} ({case.get('total_out', 0):,.0f} ₸) жетеді. Файлдан тыс қаражат көзі мен төлем мақсаты деректерде жоқ."
+        else:
+            ans = f"В рамках этого CSV поток начинается со счёта {', '.join(payers)} ({case.get('total_in', 0):,.0f} ₸) и доходит до {', '.join(sinks) or 'конечного узла'} ({case.get('total_out', 0):,.0f} ₸). Происхождение средств до этого периода, KYC и назначение платежей в файле отсутствуют."
+        return dict(source="template", answer=ans.replace(",", " "))
+
+    if lang == "en":
+        ans = "Live LLM is not connected yet (GEMINI_API_KEY is empty in .env). Add a free Google AI Studio key to answer arbitrary questions, or ask about roles, origin, amounts, ATM, or false-positive checks."
+    elif lang == "kz":
+        ans = "Тікелей LLM әлі қосылмаған (.env файлында GEMINI_API_KEY бос). Кез келген сұраққа жауап алу үшін Google AI Studio кілтін қосыңыз."
+    else:
+        ans = "Живой ИИ сейчас не подключён (в .env не задан GEMINI_API_KEY). Чтобы помощник свободно отвечал на любые вопросы по делу, добавьте бесплатный ключ Google AI Studio в .env и перезапустите бэкенд."
+    return dict(source="template", answer=ans)

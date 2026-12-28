@@ -4,7 +4,7 @@ import {
   localizeReasonText,
   riskLabel,
   roleLabelLocalized,
-} from "./i18n";
+} from "./i18n.js";
 
 const DEMO_TIMEOUT_MS = 2500;
 const MAX_EGO_NODES_PER_RING = 20;
@@ -396,6 +396,497 @@ export async function validateAndInspectCsvFile(file, lang = "ru") {
  * При HTTP 4xx/5xx бросает структурированный объект ошибки.
  * В офлайн-режиме (нет сети) бросает { code: "OFFLINE", message: ... }.
  */
+const KZ_CITY_COORDS = {
+  алматы: [43.238, 76.889],
+  almaty: [43.238, 76.889],
+  астана: [51.169, 71.449],
+  astana: [51.169, 71.449],
+  шымкент: [42.341, 69.590],
+  shymkent: [42.341, 69.590],
+  караганда: [49.806, 73.085],
+  karaganda: [49.806, 73.085],
+  актобе: [50.283, 57.167],
+  aktobe: [50.283, 57.167],
+  атырау: [47.116, 51.923],
+  atyrau: [47.116, 51.923],
+  уральск: [51.233, 51.366],
+  uralsk: [51.233, 51.366],
+};
+
+function haversineKm(c1, c2) {
+  if (!c1 || !c2) return null;
+  const a = KZ_CITY_COORDS[c1.toLowerCase()];
+  const b = KZ_CITY_COORDS[c2.toLowerCase()];
+  if (!a || !b) return null;
+  const R = 6371;
+  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
+  const dLon = ((b[1] - a[1]) * Math.PI) / 180;
+  const lat1 = (a[0] * Math.PI) / 180;
+  const lat2 = (b[0] * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+function percentile(sortedNums, p) {
+  if (!sortedNums.length) return 0;
+  const idx = Math.min(sortedNums.length - 1, Math.floor((p / 100) * sortedNums.length));
+  return sortedNums[idx];
+}
+
+async function analyzeCsvOffline(file) {
+  const rawText = await file.text();
+  const cleanText = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
+  const lines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    throw {
+      code: "CSV_NO_ROWS",
+      message: "В файле нет строк с транзакциями.",
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  const headerLine = lines[0];
+  const commaCnt = (headerLine.match(/,/g) || []).length;
+  const semiCnt = (headerLine.match(/;/g) || []).length;
+  const tabCnt = (headerLine.match(/\t/g) || []).length;
+  let delimiter = ",";
+  if (semiCnt > commaCnt && semiCnt >= tabCnt) delimiter = ";";
+  else if (tabCnt > commaCnt && tabCnt > semiCnt) delimiter = "\t";
+
+  const headers = splitCsvLine(headerLine, delimiter).map((h) => {
+    const low = h.trim().toLowerCase().replace(/\s+/g, "_");
+    return HEADER_ALIASES[low] || low;
+  });
+
+  const colIdx = (name) => headers.indexOf(name);
+  const iId = colIdx("transaction_id");
+  const iTs = colIdx("timestamp");
+  const iSender = colIdx("sender_account");
+  const iReceiver = colIdx("receiver_account");
+  const iAmount = colIdx("amount");
+  const iChannel = colIdx("channel");
+  const iCity = colIdx("city");
+  const iAge = colIdx("sender_account_age_days");
+
+  const warnings = [];
+  const rawTxs = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i], delimiter);
+    const id = (cols[iId] || `T${String(i).padStart(5, "0")}`).trim();
+    const ts = (cols[iTs] || "").trim();
+    const sender = (cols[iSender] || "").trim();
+    const receiver = (cols[iReceiver] || "").trim();
+    const amount = Number((cols[iAmount] || "").trim().replace(/\s+/g, "").replace(",", "."));
+    const channel = (cols[iChannel] || "mobile").trim().toLowerCase();
+    const city = (cols[iCity] || "").trim();
+    const ageDays = Number((cols[iAge] || "0").trim());
+
+    if (!sender || !receiver || !Number.isFinite(amount) || amount < 0) {
+      warnings.push({
+        row: i + 1,
+        column: !sender ? "sender_account" : !receiver ? "receiver_account" : "amount",
+        message: "пропущена некорректная строка",
+      });
+      continue;
+    }
+
+    const tsMs = Date.parse(ts.replace(" ", "T")) || i * 60000;
+    rawTxs.push({
+      id,
+      ts,
+      tsMs,
+      sender,
+      receiver,
+      amount: Math.round(amount * 100) / 100,
+      channel,
+      city,
+      sender_age_days: Number.isFinite(ageDays) ? Math.max(0, Math.round(ageDays)) : 0,
+    });
+  }
+
+  const amountsSorted = rawTxs.map((tx) => tx.amount).sort((a, b) => a - b);
+  const p95 = percentile(amountsSorted, 95) || 300000;
+  const p99 = percentile(amountsSorted, 99) || 650000;
+
+  // Группируем историю по счетам в хронологическом порядке
+  const chrono = [...rawTxs].sort((a, b) => a.tsMs - b.tsMs);
+  const outByAcc = new Map();
+  const inByAcc = new Map();
+  for (const tx of chrono) {
+    if (!outByAcc.has(tx.sender)) outByAcc.set(tx.sender, []);
+    outByAcc.get(tx.sender).push(tx);
+    if (!inByAcc.has(tx.receiver)) inByAcc.set(tx.receiver, []);
+    inByAcc.get(tx.receiver).push(tx);
+  }
+
+  const lastCityBySender = new Map();
+  const txScoredMap = new Map();
+
+  for (const tx of chrono) {
+    const reasons = [];
+    let score = 0;
+
+    // 1. Крупная сумма (p95 / p99)
+    if (tx.amount >= p99 && tx.amount > 0) {
+      score += 32;
+      reasons.push({
+        code: "HIGH_AMOUNT_P99",
+        text: `Крупная сумма ${formatAmount(tx.amount)} выше порога p99 (${formatAmount(p99)})`,
+        points: 32,
+      });
+    } else if (tx.amount >= p95 && tx.amount > 0) {
+      score += 18;
+      reasons.push({
+        code: "HIGH_AMOUNT_P95",
+        text: `Сумма ${formatAmount(tx.amount)} выше порога p95 (${formatAmount(p95)})`,
+        points: 18,
+      });
+    }
+
+    // 2. Быстрый транзит (входящий -> исходящий <= 60 мин, передача >= 80%)
+    const senderIns = inByAcc.get(tx.sender) || [];
+    const recentIn = senderIns.find(
+      (inTx) =>
+        inTx.tsMs <= tx.tsMs &&
+        tx.tsMs - inTx.tsMs <= 60 * 60 * 1000 &&
+        inTx.amount > 0 &&
+        tx.amount / inTx.amount >= 0.75 &&
+        tx.amount / inTx.amount <= 1.05
+    );
+    if (recentIn) {
+      const deltaMin = Math.max(1, Math.round((tx.tsMs - recentIn.tsMs) / 60000));
+      const pct = Math.round((tx.amount / recentIn.amount) * 100);
+      score += 42;
+      reasons.push({
+        code: "FAST_PASS_THROUGH",
+        text: `Быстрый транзит: передача ${pct}% полученной суммы за ${deltaMin} мин`,
+        points: 42,
+      });
+    }
+
+    // 3. Невозможное перемещение
+    const prevGeo = lastCityBySender.get(tx.sender);
+    if (prevGeo && tx.city && prevGeo.city && prevGeo.city.toLowerCase() !== tx.city.toLowerCase()) {
+      const distKm = haversineKm(prevGeo.city, tx.city);
+      const deltaMin = Math.max(1, Math.round((tx.tsMs - prevGeo.tsMs) / 60000));
+      if (distKm && distKm >= 250 && deltaMin <= 90 && distKm / (deltaMin / 60) > 450) {
+        score += 45;
+        reasons.push({
+          code: "IMPOSSIBLE_TRAVEL",
+          text: `Невозможное перемещение: ${prevGeo.city} → ${tx.city} (${distKm} км) за ${deltaMin} мин`,
+          points: 45,
+        });
+      }
+    }
+    if (tx.city) {
+      lastCityBySender.set(tx.sender, { city: tx.city, tsMs: tx.tsMs });
+    }
+
+    // 4. Ночная активность + ATM
+    const dt = new Date(tx.ts.replace(" ", "T"));
+    const hour = Number.isNaN(dt.getTime()) ? -1 : dt.getHours();
+    if (hour >= 0 && hour <= 5) {
+      score += 16;
+      reasons.push({
+        code: "NIGHT_WINDOW",
+        text: `Операция в ночное окно (${String(hour).padStart(2, "0")}:00–05:59)`,
+        points: 16,
+      });
+    }
+    if (tx.channel === "atm" && (recentIn || tx.amount >= p95 || (hour >= 0 && hour <= 5))) {
+      score += 20;
+      reasons.push({
+        code: "ATM_WITHDRAWAL",
+        text: "Снятие через ATM в связке с поведенческим сигналом",
+        points: 20,
+      });
+    }
+
+    // 5. Новый счёт (<= 30 дн.) только в связке с другими сигналами
+    if (tx.sender_age_days <= 30 && score > 0) {
+      score += 18;
+      reasons.push({
+        code: "SHORT_HISTORY",
+        text: `Новый счёт (возраст ${tx.sender_age_days} дн., короткая история)`,
+        points: 18,
+      });
+    }
+
+    // 6. Дробление (3+ перевода между той же парой за 6 часов)
+    const pairOps = (outByAcc.get(tx.sender) || []).filter(
+      (other) =>
+        other.receiver === tx.receiver &&
+        Math.abs(other.tsMs - tx.tsMs) <= 6 * 3600 * 1000
+    );
+    if (pairOps.length >= 3) {
+      score += 34;
+      reasons.push({
+        code: "STRUCTURING_SERIES",
+        text: `Серия из ${pairOps.length} переводов между ${tx.sender} и ${tx.receiver} за короткое окно`,
+        points: 34,
+      });
+    }
+
+    // 7. Сборщик (получатель принял >= 4 разных отправителя за 24 ч)
+    const recIns = inByAcc.get(tx.receiver) || [];
+    const uniqueSenders = new Set(
+      recIns.filter((o) => Math.abs(o.tsMs - tx.tsMs) <= 24 * 3600 * 1000).map((o) => o.sender)
+    );
+    if (uniqueSenders.size >= 4 && tx.amount >= p95 * 0.25) {
+      score += 28;
+      reasons.push({
+        code: "COLLECTOR_HUB",
+        text: `Счёт ${tx.receiver} собрал переводы от ${uniqueSenders.size} разных отправителей`,
+        points: 28,
+      });
+    }
+
+    const finalScore = Math.min(100, Math.max(0, Math.round(score)));
+    const riskLevel = scoreToLevel(finalScore);
+    reasons.sort((a, b) => (b.points || 0) - (a.points || 0));
+
+    txScoredMap.set(tx.id, {
+      id: tx.id,
+      ts: tx.ts,
+      sender: tx.sender,
+      receiver: tx.receiver,
+      amount: tx.amount,
+      channel: tx.channel,
+      city: tx.city,
+      sender_age_days: tx.sender_age_days,
+      risk_score: finalScore,
+      risk_level: riskLevel,
+      reasons,
+      case_id: null,
+    });
+  }
+
+  // Сохраняем исходный порядок транзакций из CSV
+  const transactions = rawTxs.map((tx) => txScoredMap.get(tx.id));
+
+  // Группируем высокорисковые транзакции (>= 70) в дела по связным компонентам
+  const highTxs = transactions.filter((tx) => tx.risk_score >= 70);
+  const adj = new Map();
+  for (const tx of highTxs) {
+    if (!adj.has(tx.sender)) adj.set(tx.sender, new Set());
+    if (!adj.has(tx.receiver)) adj.set(tx.receiver, new Set());
+    adj.get(tx.sender).add(tx.receiver);
+    adj.get(tx.receiver).add(tx.sender);
+  }
+
+  const visited = new Set();
+  const cases = [];
+  const graphs = {};
+  let caseSeq = 1;
+
+  for (const startAcc of adj.keys()) {
+    if (visited.has(startAcc)) continue;
+    const comp = [];
+    const queue = [startAcc];
+    visited.add(startAcc);
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      comp.push(cur);
+      for (const nxt of adj.get(cur) || []) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    const compSet = new Set(comp);
+    const compTxs = highTxs
+      .filter((tx) => compSet.has(tx.sender) && compSet.has(tx.receiver))
+      .sort((a, b) => (Date.parse(a.ts.replace(" ", "T")) || 0) - (Date.parse(b.ts.replace(" ", "T")) || 0));
+    if (compTxs.length === 0) continue;
+
+    const caseId = `C${String(caseSeq++).padStart(2, "0")}`;
+    for (const tx of compTxs) {
+      tx.case_id = caseId;
+    }
+
+    const inCounts = new Map();
+    const outCounts = new Map();
+    for (const tx of compTxs) {
+      outCounts.set(tx.sender, (outCounts.get(tx.sender) || 0) + 1);
+      inCounts.set(tx.receiver, (inCounts.get(tx.receiver) || 0) + 1);
+    }
+
+    const roles = {};
+    for (const accId of comp) {
+      const ic = inCounts.get(accId) || 0;
+      const oc = outCounts.get(accId) || 0;
+      if (ic === 0 && oc > 0) roles[accId] = "victim";
+      else if (ic > 0 && oc > 0) roles[accId] = "transit";
+      else if (ic > 0 && oc === 0) roles[accId] = "sink";
+      else roles[accId] = "neutral";
+    }
+
+    const hasStructuring = compTxs.some((tx) => tx.reasons.some((r) => r.code === "STRUCTURING_SERIES"));
+    const hasCollector = compTxs.some((tx) => tx.reasons.some((r) => r.code === "COLLECTOR_HUB"));
+    const hasNight = compTxs.every((tx) => tx.reasons.some((r) => r.code === "NIGHT_WINDOW"));
+    let type = "chain";
+    let title = `Цепочка переводов · ${compTxs.length} оп.`;
+    if (hasCollector) {
+      type = "collector";
+      title = `Сборщик · ${compTxs.length} оп.`;
+    } else if (hasStructuring) {
+      type = "structuring";
+      title = `Дробление суммы · ${compTxs.length} оп.`;
+    } else if (hasNight) {
+      type = "night_burst";
+      title = `Ночная серия · ${compTxs.length} оп.`;
+    }
+
+    const peakTx = [...compTxs].sort((a, b) => b.risk_score - a.risk_score)[0];
+    const totalSum = compTxs.reduce((s, tx) => s + tx.amount, 0);
+    const firstMs = Date.parse(compTxs[0].ts.replace(" ", "T")) || 0;
+    const lastMs = Date.parse(compTxs[compTxs.length - 1].ts.replace(" ", "T")) || firstMs;
+    const durationMin = Math.max(1, Math.round((lastMs - firstMs) / 60000));
+    const channels = Array.from(new Set(compTxs.map((tx) => tx.channel).filter(Boolean)));
+
+    cases.push({
+      id: caseId,
+      type,
+      title,
+      score: peakTx.risk_score,
+      risk_level: peakTx.risk_level,
+      accounts: comp,
+      roles,
+      n_tx: compTxs.length,
+      total_in: totalSum,
+      total_out: totalSum,
+      retention_pct: 95,
+      duration_min: durationMin,
+      channels,
+      peak_tx_id: peakTx.id,
+      top_reasons: peakTx.reasons.slice(0, 4),
+    });
+
+    // Строим граф дела для GraphCanvas
+    const nodes = comp.map((accId, idx) => {
+      const t = comp.length > 1 ? idx / (comp.length - 1) : 0.5;
+      const x = clampCoord(0.12 + t * 0.76);
+      const y = comp.length <= 4 ? 0.5 : clampCoord(0.28 + (idx % 2) * 0.44);
+      const accMax = Math.max(
+        ...compTxs.filter((tx) => tx.sender === accId || tx.receiver === accId).map((tx) => tx.risk_score)
+      );
+      return {
+        id: accId,
+        role: roles[accId] || "neutral",
+        risk_score: accMax,
+        risk_level: scoreToLevel(accMax),
+        short_history: (outByAcc.get(accId)?.length || 0) < 3,
+        x,
+        y,
+      };
+    });
+
+    const edges = compTxs.map((tx, idx) => ({
+      id: `e-${caseId}-${idx + 1}`,
+      source: tx.sender,
+      target: tx.receiver,
+      tx_ids: [tx.id],
+      count: 1,
+      amount: tx.amount,
+      ts: tx.ts,
+      channel: tx.channel,
+      risk_score: tx.risk_score,
+      risk_level: tx.risk_level,
+      step: idx + 1,
+      delta_min: idx === 0 ? null : Math.max(1, Math.round(((Date.parse(tx.ts.replace(" ", "T")) || 0) - (Date.parse(compTxs[idx - 1].ts.replace(" ", "T")) || 0)) / 60000)),
+      pass_pct: null,
+    }));
+
+    const steps = edges.map((e) => ({
+      step: e.step,
+      edge_id: e.id,
+      caption: `Шаг ${e.step}: ${e.source} → ${e.target} (${formatAmount(e.amount)})`,
+    }));
+
+    graphs[caseId] = {
+      kind: "case",
+      case_id: caseId,
+      layout: type === "chain" && comp.length <= 5 ? "chain" : "collector",
+      nodes,
+      edges,
+      steps,
+      hidden_nodes: 0,
+    };
+  }
+
+  // Строим реестр счетов
+  const accIds = new Set();
+  for (const tx of transactions) {
+    accIds.add(tx.sender);
+    accIds.add(tx.receiver);
+  }
+
+  const accounts = Array.from(accIds).map((accId) => {
+    const ins = transactions.filter((tx) => tx.receiver === accId);
+    const outs = transactions.filter((tx) => tx.sender === accId);
+    const all = [...ins, ...outs];
+    const maxScore = all.length ? Math.max(...all.map((tx) => tx.risk_score)) : 0;
+    const peak = all.sort((a, b) => b.risk_score - a.risk_score)[0];
+    const accCases = Array.from(new Set(all.map((tx) => tx.case_id).filter(Boolean)));
+    const firstCase = accCases.length ? cases.find((c) => c.id === accCases[0]) : null;
+    const uiRole = firstCase?.roles?.[accId] || "neutral";
+    const ageDays = outs.length ? Math.min(...outs.map((tx) => tx.sender_age_days)) : 90;
+
+    return {
+      id: accId,
+      ui_role: uiRole,
+      risk_score: maxScore,
+      risk_level: scoreToLevel(maxScore),
+      in_tx: ins.length,
+      out_tx: outs.length,
+      in_sum: Math.round(ins.reduce((s, tx) => s + tx.amount, 0)),
+      out_sum: Math.round(outs.reduce((s, tx) => s + tx.amount, 0)),
+      age_days: ageDays,
+      short_history: outs.length < 3,
+      case_ids: accCases,
+      reasons: peak?.reasons || [],
+    };
+  });
+
+  const txLevels = { low: 0, medium: 0, high: 0 };
+  for (const tx of transactions) txLevels[tx.risk_level] = (txLevels[tx.risk_level] || 0) + 1;
+  const accLevels = { low: 0, medium: 0, high: 0 };
+  for (const acc of accounts) accLevels[acc.risk_level] = (accLevels[acc.risk_level] || 0) + 1;
+
+  const dates = transactions.map((tx) => tx.ts).filter(Boolean).sort();
+  const totalAmount = transactions.reduce((s, tx) => s + tx.amount, 0);
+
+  return {
+    dataset_id: `local-${Date.now()}`,
+    file_name: file.name || "transactions.csv",
+    mode: "offline",
+    summary: {
+      n_tx: transactions.length,
+      n_accounts: accounts.length,
+      total_amount: Math.round(totalAmount),
+      period: {
+        from: dates[0] || "",
+        to: dates[dates.length - 1] || "",
+      },
+      tx_levels: txLevels,
+      acc_levels: accLevels,
+      n_cases: cases.length,
+      skipped_rows: warnings.length,
+    },
+    transactions,
+    accounts,
+    cases,
+    graphs,
+    warnings,
+  };
+}
+
 export async function uploadCsv(file) {
   const formData = new FormData();
   formData.append("file", file);
@@ -407,13 +898,11 @@ export async function uploadCsv(file) {
       body: formData,
     });
   } catch {
-    throw {
-      code: "OFFLINE",
-      message: "Для загрузки нового CSV нужен запущенный backend (см. README)",
-      missing: [],
-      found: [],
-      row_errors: [],
-    };
+    return analyzeCsvOffline(file);
+  }
+
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    return analyzeCsvOffline(file);
   }
 
   if (!res.ok) {
@@ -743,10 +1232,10 @@ function buildTemplateExplain({ caseId, account, bundle, lang = "ru" }) {
         source: "template",
         draft: {
           summary: isEn
-            ? `Indicators of pattern "${titleLoc}" detected with risk score ${c.score}/100. Priority L1 analyst review recommended.`
+            ? `L1 draft: indicators of pattern "${titleLoc}" detected with risk score ${c.score}/100. Priority analyst review recommended.`
             : isKz
-              ? `«${titleLoc}» схемасының белгілері анықталды (тәуекел бағасы ${c.score}/100). L1-аналитиктің басым тексеруі қажет.`
-              : `Обнаружены признаки схемы «${titleLoc}» с оценкой риска ${c.score}/100. Требуется проверка аналитиком L1.`,
+              ? `Тәуекел бағасы ${c.score}/100: «${titleLoc}» схемасының белгілері анықталды. L1-аналитиктің басым тексеруі қажет.`
+              : `Черновик L1: обнаружены признаки схемы «${titleLoc}» с оценкой риска ${c.score}/100. Требуется проверка аналитиком.`,
           facts,
           unknowns: baseUnknowns,
           next_steps: isEn
@@ -869,6 +1358,24 @@ function buildTemplateExplain({ caseId, account, bundle, lang = "ru" }) {
  * Получает черновик справки (POST /api/explain в API-режиме,
  * в офлайн-режиме — bundle.drafts[caseId] для RU или локализованный шаблонный черновик).
  */
+export async function askCaseQuestion({ datasetId, caseId, question, lang = "ru", bundle } = {}) {
+  const dsId = datasetId ?? bundle?.dataset_id ?? "demo";
+  if (bundle?.mode === "offline") {
+    return null;
+  }
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ dataset_id: dsId, case_id: caseId, question, lang }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchExplain({ datasetId, caseId, account, bundle, lang = "ru" } = {}) {
   const dsId = datasetId ?? bundle?.dataset_id ?? "";
   const isOffline = bundle?.mode === "offline";
