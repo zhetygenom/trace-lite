@@ -94,6 +94,303 @@ export async function loadDemo() {
   return { ...offlineData, mode: "offline" };
 }
 
+const REQUIRED_CSV_COLUMNS = [
+  "transaction_id",
+  "timestamp",
+  "sender_account",
+  "receiver_account",
+  "amount",
+  "channel",
+  "city",
+  "sender_account_age_days",
+];
+
+const HEADER_ALIASES = {
+  tx_id: "transaction_id",
+  id: "transaction_id",
+  txid: "transaction_id",
+  date: "timestamp",
+  ts: "timestamp",
+  datetime: "timestamp",
+  time: "timestamp",
+  from: "sender_account",
+  sender: "sender_account",
+  from_account: "sender_account",
+  to: "receiver_account",
+  receiver: "receiver_account",
+  to_account: "receiver_account",
+  sum: "amount",
+  value: "amount",
+  amount_kzt: "amount",
+  type: "channel",
+  payment_channel: "channel",
+  location: "city",
+  town: "city",
+  age_days: "sender_account_age_days",
+  age: "sender_account_age_days",
+  account_age_days: "sender_account_age_days",
+  sender_age_days: "sender_account_age_days",
+};
+
+function splitCsvLine(line, delimiter) {
+  const out = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+function escapeCsvCell(value) {
+  const str = String(value ?? "");
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Локальная предварительная валидация загружаемого CSV-файла.
+ * При некритичных отклонениях (BOM, разделитель ;/\t, регистр/алиасы заголовков)
+ * формирует готовый repairedFile для загрузки в 1 клик.
+ */
+export async function validateAndInspectCsvFile(file, lang = "ru") {
+  const isEn = lang === "en";
+  const isKz = lang === "kz";
+  const msg = (ru, kz, en) => (isEn ? en : isKz ? kz : ru);
+
+  if (!file || file.size === 0) {
+    throw {
+      code: "CSV_EMPTY",
+      message: msg("Файл пустой (0 байт).", "Файл бос (0 байт).", "The uploaded file is empty (0 bytes)."),
+      hint: msg(
+        "Выберите непустой CSV-файл с транзакциями или откройте встроенный демо-набор.",
+        "Транзакциялары бар бос емес CSV файлын таңдаңыз немесе демо-жиынтықты ашыңыз.",
+        "Choose a non-empty transactions CSV file or open the built-in demo dataset."
+      ),
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  const name = String(file.name || "");
+  if (name && !/\.(csv|txt)$/i.test(name)) {
+    throw {
+      code: "CSV_BAD_EXT",
+      message: msg(
+        `Неподдерживаемый формат файла «${name}». Ожидается CSV.`,
+        `«${name}» форматына қолдау жоқ. CSV файлы қажет.`,
+        `Unsupported file format "${name}". Expected a CSV file.`
+      ),
+      hint: msg(
+        "Сохраните таблицу из Excel/Numbers как «CSV UTF-8 (разделители — запятые)».",
+        "Кестені Excel/Numbers ішінен «CSV UTF-8» форматында сақтаңыз.",
+        "Export your spreadsheet from Excel/Numbers as CSV UTF-8."
+      ),
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  if (file.size > 15 * 1024 * 1024) {
+    throw {
+      code: "CSV_TOO_LARGE",
+      message: msg(
+        "Файл превышает лимит 15 МБ.",
+        "Файл 15 МБ шегінен асады.",
+        "File exceeds the 15 MB size limit."
+      ),
+      hint: msg(
+        "Выгрузите более короткий период (например, за 7–30 дней).",
+        "Қысқа кезеңді (мысалы, 7–30 күн) жүктеп көріңіз.",
+        "Export a shorter time window (e.g. 7–30 days)."
+      ),
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  const rawText = await file.text();
+  if (rawText.includes("\u0000")) {
+    throw {
+      code: "CSV_BINARY",
+      message: msg(
+        "Файл похож на бинарный документ, а не на текстовый CSV.",
+        "Файл мәтіндік CSV емес, бинарлық құжатқа ұқсайды.",
+        "File appears to be binary rather than plain-text CSV."
+      ),
+      hint: msg(
+        "Экспортируйте данные в текстовый CSV (UTF-8) и повторите загрузку.",
+        "Деректерді мәтіндік CSV (UTF-8) форматына экспорттап, қайта жүктеңіз.",
+        "Export the data as plain-text UTF-8 CSV and try again."
+      ),
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  const hasBom = rawText.startsWith("\uFEFF");
+  const text = hasBom ? rawText.slice(1) : rawText;
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+
+  if (lines.length < 2) {
+    throw {
+      code: "CSV_NO_ROWS",
+      message: msg(
+        "В файле нет строк с транзакциями (нужен заголовок и хотя бы 1 операция).",
+        "Файлда транзакция жолдары жоқ (тақырып және кемінде 1 операция қажет).",
+        "No transaction rows found (expected a header row and at least 1 transaction)."
+      ),
+      hint: msg(
+        "Проверьте выгрузку — сейчас в файле меньше 2 непустых строк.",
+        "Жүктемені тексеріңіз — файлда 2-ден аз бос емес жол бар.",
+        "Check your export — fewer than 2 non-empty lines were detected."
+      ),
+      missing: [],
+      found: [],
+      row_errors: [],
+    };
+  }
+
+  const headerLine = lines[0];
+  const commaCnt = (headerLine.match(/,/g) || []).length;
+  const semiCnt = (headerLine.match(/;/g) || []).length;
+  const tabCnt = (headerLine.match(/\t/g) || []).length;
+  let delimiter = ",";
+  if (semiCnt > commaCnt && semiCnt >= tabCnt) delimiter = ";";
+  else if (tabCnt > commaCnt && tabCnt > semiCnt) delimiter = "\t";
+
+  const rawHeaders = splitCsvLine(headerLine, delimiter).map((h) => h.trim());
+  let headerChanged = false;
+  const normalizedHeaders = rawHeaders.map((h) => {
+    const low = h.toLowerCase().replace(/\s+/g, "_");
+    const mapped = HEADER_ALIASES[low] || low;
+    if (mapped !== h) headerChanged = true;
+    return mapped;
+  });
+
+  const headerSet = new Set(normalizedHeaders);
+  const missing = REQUIRED_CSV_COLUMNS.filter((col) => !headerSet.has(col));
+
+  if (missing.length > 0) {
+    throw {
+      code: "CSV_MISSING_COLUMNS",
+      message: msg(
+        "В CSV не хватает обязательных колонок для анализа.",
+        "Талдау үшін CSV файлында міндетті бағандар жетіспейді.",
+        "Required columns are missing from the CSV header."
+      ),
+      hint: msg(
+        "Проверьте названия 8 обязательных колонок или скачайте пример CSV.",
+        "8 міндетті бағанның атауын тексеріңіз немесе CSV үлгісін жүктеңіз.",
+        "Check the 8 required column names or download the sample CSV."
+      ),
+      missing,
+      found: rawHeaders,
+      row_errors: [],
+    };
+  }
+
+  const senderIdx = normalizedHeaders.indexOf("sender_account");
+  const receiverIdx = normalizedHeaders.indexOf("receiver_account");
+  const amountIdx = normalizedHeaders.indexOf("amount");
+  const rowErrors = [];
+  const inspectLimit = Math.min(lines.length, 26);
+  for (let i = 1; i < inspectLimit; i++) {
+    const cols = splitCsvLine(lines[i], delimiter);
+    const senderVal = (cols[senderIdx] || "").trim();
+    const receiverVal = (cols[receiverIdx] || "").trim();
+    const rawAmount = (cols[amountIdx] || "").trim().replace(/\s+/g, "").replace(",", ".");
+    const numAmount = Number(rawAmount);
+    if (!senderVal || !receiverVal) {
+      rowErrors.push({
+        row: i + 1,
+        column: !senderVal ? "sender_account" : "receiver_account",
+        message: msg("пустой идентификатор счёта", "бос шот идентификаторы", "empty account ID"),
+      });
+    } else if (!Number.isFinite(numAmount) || numAmount < 0) {
+      rowErrors.push({
+        row: i + 1,
+        column: "amount",
+        message: msg(`некорректная сумма «${cols[amountIdx] || ""}»`, `қате сома «${cols[amountIdx] || ""}»`, `invalid amount "${cols[amountIdx] || ""}"`),
+      });
+    }
+  }
+
+  if (rowErrors.length >= Math.min(5, inspectLimit - 1)) {
+    throw {
+      code: "CSV_BAD_ROWS",
+      message: msg(
+        "Обнаружены повреждённые строки (пустые счета или некорректные суммы).",
+        "Бүлінген жолдар анықталды (бос шоттар немесе қате сомалар).",
+        "Corrupted rows detected (missing account IDs or invalid numeric amounts)."
+      ),
+      hint: msg(
+        "Убедитесь, что в колонке amount указаны числа, а sender_account и receiver_account заполнены.",
+        "amount бағанында сандар, ал sender_account пен receiver_account толтырылғанын тексеріңіз.",
+        "Ensure amount contains valid numbers and sender_account / receiver_account are populated."
+      ),
+      missing: [],
+      found: rawHeaders,
+      row_errors: rowErrors,
+    };
+  }
+
+  if (delimiter !== "," || hasBom || headerChanged) {
+    const repairedLines = [normalizedHeaders.map(escapeCsvCell).join(",")];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = splitCsvLine(lines[i], delimiter).map((c) => c.trim());
+      repairedLines.push(cols.map(escapeCsvCell).join(","));
+    }
+    const repairedCsv = `${repairedLines.join("\r\n")}\r\n`;
+    const repairedName = name ? name.replace(/\.[^.]+$/, "_fixed.csv") : "transactions_fixed.csv";
+    const repairedFile = new File([repairedCsv], repairedName, { type: "text/csv;charset=utf-8" });
+
+    const reasons = [];
+    if (delimiter === ";") reasons.push(msg("разделитель «;»", "«;» бөлгіші", "semicolon delimiter"));
+    if (delimiter === "\t") reasons.push(msg("разделитель TAB", "TAB бөлгіші", "tab delimiter"));
+    if (hasBom) reasons.push("UTF-8 BOM");
+    if (headerChanged) reasons.push(msg("нестандартные имена колонок", "стандартты емес баған атаулары", "non-standard header names"));
+
+    throw {
+      code: "CSV_NEEDS_REPAIR",
+      message: msg(
+        `Файл можно автоматически исправить (${reasons.join(", ")}).`,
+        `Файлды автоматты түрде түзетуге болады (${reasons.join(", ")}).`,
+        `File can be auto-repaired (${reasons.join(", ")}).`
+      ),
+      hint: msg(
+        "Нажмите «Исправить и загрузить» — TRACE нормализует заголовки и разделитель в UTF-8 CSV.",
+        "«Түзетіп жүктеу» батырмасын басыңыз — TRACE бағандар мен бөлгішті UTF-8 CSV форматына келтіреді.",
+        "Click \"Fix & upload\" — TRACE will normalize headers and delimiter to standard UTF-8 CSV."
+      ),
+      missing: [],
+      found: rawHeaders,
+      row_errors: [],
+      repairedFile,
+    };
+  }
+}
+
 /**
  * Загружает пользовательский CSV через POST /api/upload.
  * При HTTP 4xx/5xx бросает структурированный объект ошибки.
@@ -604,7 +901,12 @@ export async function fetchExplain({ datasetId, caseId, account, bundle, lang = 
     return buildTemplateExplain({ caseId, account, bundle, lang });
   }
 
-  if (res.status >= 500 || (res.status === 404 && bundle)) return localDraft();
+  if (res.status >= 500 || (res.status === 404 && bundle)) {
+    if (lang === "ru" && caseId && bundle?.drafts?.[caseId]) {
+      return bundle.drafts[caseId];
+    }
+    return buildTemplateExplain({ caseId, account, bundle, lang });
+  }
   if (!res.ok) {
     throw await parseErrorResponse(res);
   }

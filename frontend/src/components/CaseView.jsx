@@ -1,4 +1,3 @@
-import { signalText } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -725,7 +724,6 @@ export function CaseView({
         caseId: targetCaseId,
         lang,
         bundle,
-        lang,
       });
       setExplainByCase((prev) => ({ ...prev, [`${targetCaseId}:${lang}`]: data }));
     } catch (err) {
@@ -795,7 +793,7 @@ export function CaseView({
 
   // Секция графа + мини-плашка выбранного узла
   const renderGraphSection = () => (
-    <div className="space-y-3">
+    <div className="h-full flex flex-col gap-3">
       {graphError && (
         <Alert variant="error" title={t(lang, "case.graphErrorTitle")}>
           {graphError}
@@ -803,6 +801,7 @@ export function CaseView({
       )}
 
       <GraphCanvas
+        className="flex-1"
         graph={activeGraph}
         loading={graphLoading}
         title={activeCase ? `${activeCase.id} · ${localizeCaseTitle(activeCase, lang)}` : t(lang, "case.graphFallbackTitle")}
@@ -1571,8 +1570,8 @@ export function CaseView({
           <SlidersHorizontal className="w-3.5 h-3.5 text-[#78716C] dark:text-[#8E8E93] shrink-0" aria-hidden="true" />
           <span className="truncate">
             {hiddenCasesCount > 0
-              ? t(lang, "case.moreCasesBtn", { count: hiddenCasesCount, total: filteredCases.length })
-              : t(lang, "case.allCasesBtn", { count: cases.length })}
+              ? t(lang, "case.moreCasesBtn", { more: hiddenCasesCount, total: filteredCases.length })
+              : t(lang, "case.allCasesBtn", { total: cases.length })}
           </span>
         </span>
         <ArrowRight className="w-3.5 h-3.5 text-[#78716C] dark:text-[#8E8E93] shrink-0" aria-hidden="true" />

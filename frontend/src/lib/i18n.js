@@ -68,6 +68,8 @@ const DICT = {
     "upload.footerEthical": "Автоблокировка отключена · Все решения принимает аналитик",
     "upload.errorTitle": "Не удалось загрузить файл",
     "upload.fileNotLoaded": "Файл не загружен",
+    "upload.fixAndUpload": "Исправить и загрузить",
+    "upload.hintLabel": "Подсказка",
     "upload.missingCols": "Не хватает колонок:",
     "upload.foundCols": "Найденные колонки:",
     "upload.chooseAnother": "Выбрать другой файл",
@@ -289,6 +291,8 @@ const DICT = {
     "modal.txNoCase": "Не входит в дело",
     "modal.txDays": "дн.",
     "modal.txTravel": "География перемещения",
+    "modal.txRouteNormal": "Маршрут между городами (Казахстан)",
+    "modal.txTransferGraph": "Схема перевода",
     "modal.txFactors": "Сработавшие факторы риска",
     "modal.txNoFactors": "Признаки повышенного риска по данной операции не выявлены.",
     "modal.txSenderGraph": "Граф отправителя",
@@ -381,6 +385,7 @@ const DICT = {
     "map.kmInMin": "~{km} км за {min} мин",
     "map.kmOnly": "~{km} км",
     "map.minOnly": "{min} мин",
+    "map.normalBadge": "Межгородской перевод · норма",
   },
 
   kz: {
@@ -429,6 +434,8 @@ const DICT = {
     "upload.footerEthical": "Автобұғаттау өшірілген · Барлық шешімді аналитик қабылдайды",
     "upload.errorTitle": "Файлды жүктеу мүмкін болмады",
     "upload.fileNotLoaded": "Файл жүктелмеді",
+    "upload.fixAndUpload": "Түзетіп жүктеу",
+    "upload.hintLabel": "Кеңес",
     "upload.missingCols": "Жетіспейтін бағандар:",
     "upload.foundCols": "Табылған бағандар:",
     "upload.chooseAnother": "Басқа файл таңдау",
@@ -650,6 +657,8 @@ const DICT = {
     "modal.txNoCase": "Іске кірмейді",
     "modal.txDays": "күн",
     "modal.txTravel": "Орын ауыстыру географиясы",
+    "modal.txRouteNormal": "Қалааралық бағыт (Қазақстан)",
+    "modal.txTransferGraph": "Аударым схемасы",
     "modal.txFactors": "Іске қосылған тәуекел факторлары",
     "modal.txNoFactors": "Бұл операция бойынша жоғары тәуекел белгілері анықталмады.",
     "modal.txSenderGraph": "Жіберуші графы",
@@ -742,6 +751,7 @@ const DICT = {
     "map.kmInMin": "~{km} км · {min} мин",
     "map.kmOnly": "~{km} км",
     "map.minOnly": "{min} мин",
+    "map.normalBadge": "Қалааралық аударым · қалыпты",
   },
 
   en: {
@@ -790,6 +800,8 @@ const DICT = {
     "upload.footerEthical": "Auto-blocking disabled · All decisions are made by the analyst",
     "upload.errorTitle": "Could not load file",
     "upload.fileNotLoaded": "File not loaded",
+    "upload.fixAndUpload": "Fix & upload",
+    "upload.hintLabel": "Hint",
     "upload.missingCols": "Missing columns:",
     "upload.foundCols": "Found columns:",
     "upload.chooseAnother": "Choose another file",
@@ -1011,6 +1023,8 @@ const DICT = {
     "modal.txNoCase": "Not part of a case",
     "modal.txDays": "d",
     "modal.txTravel": "Travel geography",
+    "modal.txRouteNormal": "Inter-city route (Kazakhstan)",
+    "modal.txTransferGraph": "Transfer graph",
     "modal.txFactors": "Triggered risk factors",
     "modal.txNoFactors": "No elevated risk signals detected for this transaction.",
     "modal.txSenderGraph": "Sender graph",
@@ -1103,6 +1117,7 @@ const DICT = {
     "map.kmInMin": "~{km} km in {min} min",
     "map.kmOnly": "~{km} km",
     "map.minOnly": "{min} min",
+    "map.normalBadge": "Inter-city transfer · normal",
   },
 };
 

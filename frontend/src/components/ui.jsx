@@ -1,4 +1,3 @@
-import { t } from "../lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -1038,6 +1037,7 @@ export function KazakhstanTravelMap({
   durationMin,
   amount,
   txId,
+  isSuspicious = true,
   lang = "ru",
 }) {
   const fromMatch = findKzCity(fromCity);
@@ -1088,12 +1088,19 @@ export function KazakhstanTravelMap({
         : String(amount);
   }
 
+  const accentHex = isSuspicious ? "#E5484D" : "#30A46C";
+  const arrowClass = isSuspicious ? "text-[#E5484D]" : "text-emerald-700 dark:text-[#30A46C]";
+  const badgeClass = isSuspicious
+    ? "text-[#E5484D] bg-[#E5484D]/10 ring-[#E5484D]/30"
+    : "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30";
+  const badgeText = travelSummary || (!isSuspicious ? t(lang, "map.normalBadge") : "");
+
   return (
     <Card className="p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-sm font-semibold text-[#111113] dark:text-[#F5F5F7]">
           <span>{fromLabel}</span>
-          <span className="text-[#E5484D]" aria-hidden="true">
+          <span className={arrowClass} aria-hidden="true">
             →
           </span>
           <span>{toLabel}</span>
@@ -1147,11 +1154,11 @@ export function KazakhstanTravelMap({
             );
           })}
 
-          {/* Crimson curved arc */}
+          {/* Route curved arc */}
           <path
             d={arcPath}
             fill="none"
-            stroke="#E5484D"
+            stroke={accentHex}
             strokeOpacity="0.22"
             strokeWidth="5"
             strokeLinecap="round"
@@ -1159,7 +1166,7 @@ export function KazakhstanTravelMap({
           <path
             d={arcPath}
             fill="none"
-            stroke="#E5484D"
+            stroke={accentHex}
             strokeWidth="2"
             strokeLinecap="round"
             strokeDasharray="4 3"
@@ -1175,14 +1182,14 @@ export function KazakhstanTravelMap({
                 cx={pt.x}
                 cy={pt.y}
                 r="8"
-                fill="#E5484D"
+                fill={accentHex}
                 fillOpacity="0.18"
               />
               <circle
                 cx={pt.x}
                 cy={pt.y}
                 r="4"
-                fill="#E5484D"
+                fill={accentHex}
                 className="stroke-white dark:stroke-[#0B0B0D]"
                 strokeWidth="1.5"
               />
@@ -1199,11 +1206,16 @@ export function KazakhstanTravelMap({
         </svg>
       </div>
 
-      {(travelSummary || formattedAmount) && (
+      {(badgeText || formattedAmount) && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-          {travelSummary ? (
-            <span className="inline-flex items-center rounded-md px-2 py-0.5 font-medium text-[#E5484D] bg-[#E5484D]/10 ring-1 ring-inset ring-[#E5484D]/30">
-              {travelSummary}
+          {badgeText ? (
+            <span
+              className={cx(
+                "inline-flex items-center rounded-md px-2 py-0.5 font-medium ring-1 ring-inset",
+                badgeClass
+              )}
+            >
+              {badgeText}
             </span>
           ) : (
             <span />

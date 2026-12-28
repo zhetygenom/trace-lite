@@ -1,5 +1,4 @@
 import { TransferCheck } from "./components/TransferCheck";
-import { SampleFlow } from "./components/SampleFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -8,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Command,
   CreditCard,
   Database,
   Download,
@@ -40,6 +38,7 @@ import {
   loadReviews,
   saveReview,
   uploadCsv,
+  validateAndInspectCsvFile,
 } from "./lib/data";
 import {
   formatCompactAmountLocalized,
@@ -51,11 +50,11 @@ import {
   riskLabel,
   roleLabelLocalized,
   saveLang,
-  signalText,
   t,
 } from "./lib/i18n";
 import {
   Alert,
+  AttachmentCard,
   KineticTraceLoader,
   Button,
   Card,
@@ -65,6 +64,7 @@ import {
   KpiCard,
   Modal,
   ShortHistoryBadge,
+  Spinner,
   ThemeToggle,
 } from "./components/ui";
 import { GraphCanvas } from "./components/GraphCanvas";
@@ -171,6 +171,8 @@ function buildUploadError(err, fallbackMessage, lang = "ru") {
   return {
     code: err?.code || "UPLOAD_ERROR",
     message,
+    hint: err?.hint || null,
+    repairedFile: err?.repairedFile || null,
     isServerUnavailable,
     missing: Array.isArray(err?.missing) ? err.missing : [],
     found: Array.isArray(err?.found) ? err.found : [],
@@ -565,8 +567,6 @@ export default function App() {
   const [streamAlertsCount, setStreamAlertsCount] = useState(0);
   const [streamToasts, setStreamToasts] = useState([]);
   const [streamWebhookOpen, setStreamWebhookOpen] = useState(false);
-  const [injectingScenario, setInjectingScenario] = useState(null);
-  const [injectedLastEvent, setInjectedLastEvent] = useState(null);
   const streamSeenCasesRef = useRef(new Set());
 
   // Фильтры таблиц
@@ -601,7 +601,6 @@ export default function App() {
     setStreamCursor(0);
     setStreamAlertsCount(0);
     setStreamToasts([]);
-    setInjectedLastEvent(null);
     streamSeenCasesRef.current = new Set();
   }, []);
 
@@ -844,11 +843,16 @@ export default function App() {
 
   // Загрузка CSV / Демо / Скачивание results.csv
   const handleFileUpload = useCallback(
-    (file) => {
+    (file, { skipValidation = false } = {}) => {
       if (!file) return;
       runAnalysisFlow({
         sourceLabel: file.name || "transactions.csv",
-        loader: () => uploadCsv(file),
+        loader: async () => {
+          if (!skipValidation) {
+            await validateAndInspectCsvFile(file, lang);
+          }
+          return uploadCsv(file);
+        },
         fallbackError: t(lang, "upload.errorTitle"),
         targetHashBuilder: (nextBundle) =>
           nextBundle?.cases?.[0]?.id
@@ -940,10 +944,9 @@ export default function App() {
 
   const streamTotal = streamTransactions.length;
   const streamLastTx =
-    injectedLastEvent ||
-    (streamCursor > 0 && streamTotal > 0
+    streamCursor > 0 && streamTotal > 0
       ? streamTransactions[Math.min(streamCursor - 1, streamTotal - 1)]
-      : null);
+      : null;
   const streamCompleted = streamTotal > 0 && streamCursor >= streamTotal;
 
   useEffect(() => {
@@ -1025,172 +1028,6 @@ export default function App() {
     setStreamToasts((prev) => prev.filter((item) => item.toastId !== toastId));
   }, []);
 
-  // Инъекция граничного события в Live-поток (API POST /api/v1/events/transaction с локальным фоллбеком)
-  const handleInjectStreamEvent = useCallback(
-    async (scenarioKey) => {
-      if (injectingScenario) return;
-      setInjectingScenario(scenarioKey);
-
-      const nowIso = new Date().toISOString();
-      const SCENARIOS = {
-        transit: {
-          payload: {
-            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
-            timestamp: nowIso,
-            sender_account: "ACC9012",
-            receiver_account: "ACC9044",
-            amount: 950000,
-            channel: "mobile",
-            city: "Almaty",
-            sender_age_days: 9,
-          },
-          fallbackScore: 91,
-          fallbackLevel: "high",
-          fallbackReason: {
-            code: "PASS_THROUGH",
-            text: "Быстрый транзит 950 000 ₸ через новый счёт (9 дн.), выше p99",
-            points: 91,
-          },
-          suggestionKey: "stream.suggestShortHistory",
-        },
-        travel: {
-          payload: {
-            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
-            timestamp: nowIso,
-            sender_account: "ACC4410",
-            receiver_account: "ACC4488",
-            amount: 215000,
-            channel: "card",
-            city: "Astana",
-            sender_age_days: 145,
-          },
-          fallbackScore: 76,
-          fallbackLevel: "high",
-          fallbackReason: {
-            code: "IMPOSSIBLE_TRAVEL",
-            text: "Невозможное перемещение: Almaty → Astana (974 км) за 18 мин",
-            points: 76,
-          },
-          suggestionKey: "stream.suggestDefault",
-        },
-        night: {
-          payload: {
-            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
-            timestamp: nowIso.replace(/T\d{2}:\d{2}/, "T02:40"),
-            sender_account: "ACC7715",
-            receiver_account: "ACC7790",
-            amount: 340000,
-            channel: "atm",
-            city: "Shymkent",
-            sender_age_days: 14,
-          },
-          fallbackScore: 84,
-          fallbackLevel: "high",
-          fallbackReason: {
-            code: "NIGHT_BURST",
-            text: "Ночное снятие ATM (02:40) на 340 000 ₸ с нового счёта (14 дн.)",
-            points: 84,
-          },
-          suggestionKey: "stream.suggestAtm",
-        },
-        payroll: {
-          payload: {
-            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
-            timestamp: nowIso,
-            sender_account: "CORP001",
-            receiver_account: "ACC1120",
-            amount: 420000,
-            channel: "web",
-            city: "Almaty",
-            sender_age_days: 620,
-          },
-          fallbackScore: 12,
-          fallbackLevel: "low",
-          fallbackReason: {
-            code: "PAYROLL_NORMAL",
-            text: "Регулярное зарплатное зачисление — отклонений не выявлено",
-            points: 0,
-          },
-          suggestionKey: "stream.suggestDefault",
-        },
-      };
-
-      const spec = SCENARIOS[scenarioKey];
-      if (!spec) {
-        setInjectingScenario(null);
-        return;
-      }
-
-      let resolvedScore = spec.fallbackScore;
-      let resolvedLevel = spec.fallbackLevel;
-      let resolvedReasons = [spec.fallbackReason];
-      let viaApi = false;
-
-      if (bundle?.mode === "api") {
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 2500);
-        try {
-          const res = await fetch("/api/v1/events/transaction", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(spec.payload),
-            signal: controller.signal,
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (Number.isFinite(Number(data?.risk_score))) {
-              resolvedScore = Math.round(Number(data.risk_score));
-              resolvedLevel = resolveRiskLevel(resolvedScore, data?.risk_level);
-              if (Array.isArray(data?.reasons) && data.reasons.length > 0) {
-                resolvedReasons = data.reasons;
-              }
-              viaApi = true;
-            }
-          }
-        } catch {
-          // Фоллбек на детерминированный локальный скоринг
-        } finally {
-          window.clearTimeout(timeoutId);
-        }
-      }
-
-      const syntheticTx = {
-        id: spec.payload.transaction_id,
-        ts: spec.payload.timestamp,
-        sender: spec.payload.sender_account,
-        receiver: spec.payload.receiver_account,
-        amount: spec.payload.amount,
-        channel: spec.payload.channel,
-        city: spec.payload.city,
-        sender_age_days: spec.payload.sender_age_days,
-        risk_score: resolvedScore,
-        risk_level: resolvedLevel,
-        reasons: resolvedReasons,
-        _source: viaApi ? "api" : "local",
-      };
-
-      setInjectedLastEvent(syntheticTx);
-
-      if (resolvedScore >= 70) {
-        setStreamAlertsCount((cnt) => cnt + 1);
-        setStreamToasts((prev) =>
-          [
-            {
-              toastId: `live-${syntheticTx.id}-${Date.now()}`,
-              tx: syntheticTx,
-              linkedCase: null,
-              suggestionKey: spec.suggestionKey,
-            },
-            ...prev,
-          ].slice(0, 2)
-        );
-      }
-
-      setInjectingScenario(null);
-    },
-    [bundle?.mode, injectingScenario]
-  );
-
   const selectedTx = selectedTxId ? txMap.get(selectedTxId) || null : null;
   const modalAccount = accountGraphModal?.accountId
     ? accountMap.get(accountGraphModal.accountId) || null
@@ -1199,9 +1036,98 @@ export default function App() {
   const selectedTxTravelProps = useMemo(() => {
     if (!selectedTx) return null;
     const travelReason = findImpossibleTravelReason(selectedTx.reasons);
-    if (!travelReason) return null;
-    return parseTravelReason(travelReason, selectedTx);
-  }, [selectedTx]);
+    if (travelReason) {
+      return { ...parseTravelReason(travelReason, selectedTx), isSuspicious: true };
+    }
+    const toCity = String(selectedTx.city || "").trim();
+    if (!toCity) return null;
+
+    const explicitFrom = String(selectedTx.from_city || "").trim();
+    if (explicitFrom && explicitFrom.toLowerCase() !== toCity.toLowerCase()) {
+      return {
+        fromCity: explicitFrom,
+        toCity,
+        amount: selectedTx.amount,
+        txId: selectedTx.id,
+        isSuspicious: false,
+      };
+    }
+
+    const curTs = Date.parse(selectedTx.ts || "") || 0;
+    let prevTx = null;
+    for (const tx of streamTransactions) {
+      if (tx.id === selectedTx.id) break;
+      if (tx.sender === selectedTx.sender && tx.city) {
+        prevTx = tx;
+      }
+    }
+    const prevCity = String(prevTx?.city || "").trim();
+    if (prevCity && prevCity.toLowerCase() !== toCity.toLowerCase()) {
+      const prevTs = Date.parse(prevTx.ts || "") || 0;
+      const durationMin =
+        curTs > prevTs && prevTs > 0 ? Math.round((curTs - prevTs) / 60000) : undefined;
+      return {
+        fromCity: prevCity,
+        toCity,
+        durationMin,
+        amount: selectedTx.amount,
+        txId: selectedTx.id,
+        isSuspicious: false,
+      };
+    }
+    return null;
+  }, [selectedTx, streamTransactions]);
+
+  const selectedTxMiniGraph = useMemo(() => {
+    if (!selectedTx?.sender || !selectedTx?.receiver) return null;
+    const sAcc = accountMap.get(selectedTx.sender);
+    const rAcc = accountMap.get(selectedTx.receiver);
+    const nodes = [
+      {
+        id: selectedTx.sender,
+        role: sAcc?.ui_role || "neutral",
+        risk_score: sAcc?.risk_score ?? 0,
+        risk_level: sAcc?.risk_level || resolveRiskLevel(sAcc?.risk_score),
+        short_history: Boolean(sAcc?.short_history),
+        x: 0.22,
+        y: 0.5,
+      },
+      {
+        id: selectedTx.receiver,
+        role: rAcc?.ui_role || "neutral",
+        risk_score: rAcc?.risk_score ?? 0,
+        risk_level: rAcc?.risk_level || resolveRiskLevel(rAcc?.risk_score),
+        short_history: Boolean(rAcc?.short_history),
+        x: 0.78,
+        y: 0.5,
+      },
+    ];
+    return {
+      kind: "case",
+      case_id: selectedTx.id,
+      layout: "chain",
+      nodes,
+      edges: [
+        {
+          id: `tx-${selectedTx.id}`,
+          source: selectedTx.sender,
+          target: selectedTx.receiver,
+          tx_ids: [selectedTx.id],
+          count: 1,
+          amount: selectedTx.amount,
+          ts: selectedTx.ts,
+          channel: selectedTx.channel,
+          risk_score: selectedTx.risk_score,
+          risk_level: selectedTx.risk_level || resolveRiskLevel(selectedTx.risk_score),
+          step: null,
+          delta_min: null,
+          pass_pct: null,
+        },
+      ],
+      steps: [],
+      hidden_nodes: 0,
+    };
+  }, [selectedTx, accountMap]);
 
   // Фильтрация и сортировка по risk_score ↓ для таблицы Транзакций
   const filteredTransactions = useMemo(() => {
@@ -1538,16 +1464,8 @@ export default function App() {
               <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7]">
                 TRACE Lite
               </h1>
-              <p className="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed mt-3">
+              <p className="text-sm sm:text-base text-[#57534E] dark:text-[#8E8E93] leading-relaxed mt-3">
                 {t(lang, "brand.heroSubtitle")}
-              </p>
-              <SampleFlow lang={lang} />
-              <Button variant="crimson" size="lg" icon={Database} disabled={uploading}
-                onClick={handleLoadDemo} className="mt-5 w-full">
-                {t(lang, "upload.openDemo")}
-              </Button>
-              <p className="mt-2 text-xs text-[var(--text-muted)] text-center tabular-nums">
-                {t(lang, "upload.demoDesc")}
               </p>
             </div>
             <div className="space-y-4 min-w-0 animate-fade-up">
@@ -1558,6 +1476,12 @@ export default function App() {
                   onClose={() => setUploadError(null)}
                 >
                   <p>{uploadError.message}</p>
+
+                  {uploadError.hint && (
+                    <p className="mt-1.5 text-xs text-[#57534E] dark:text-[#D1D1D6]">
+                      <span className="font-semibold">{t(lang, "upload.hintLabel")}:</span> {uploadError.hint}
+                    </p>
+                  )}
 
                   {uploadError.missing?.length > 0 && (
                     <div className="mt-2 space-y-1">
@@ -1594,6 +1518,18 @@ export default function App() {
                   {uploadError.row_errors.slice(0, 3).map((issue, idx) => (
                     <p key={idx} className="mt-1 text-xs">{t(lang, "upload.rowPrefix")} {issue.row} · {issue.column} {issue.message}</p>
                   ))}
+
+                  {uploadError.repairedFile && (
+                    <div className="mt-2.5">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleFileUpload(uploadError.repairedFile, { skipValidation: true })}
+                      >
+                        {t(lang, "upload.fixAndUpload")}
+                      </Button>
+                    </div>
+                  )}
                 </Alert>
               )}
 
@@ -1737,7 +1673,7 @@ export default function App() {
             <span className="font-editorial font-semibold text-base tracking-tight text-[#1A1918] dark:text-[#F5F5F7] whitespace-nowrap">
               TRACE Lite
             </span>
-            <span className="hidden sm:inline text-xs text-[#78716C] dark:text-[#8E8E93] truncate">
+            <span className="hidden 2xl:inline text-xs text-[#78716C] dark:text-[#8E8E93] truncate">
               {t(lang, "brand.subtitle")}
             </span>
           </div>
@@ -1747,7 +1683,7 @@ export default function App() {
             {bundle && (
               <div
                 title={`${localizeFileName(bundle.file_name || "transactions.csv", lang)} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
-                className="hidden lg:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[165px] xl:max-w-[230px]"
+                className="hidden 2xl:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[230px]"
               >
                 <span className="truncate font-medium">{localizeFileName(bundle.file_name || "transactions.csv", lang)}</span>
                 <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
@@ -1759,7 +1695,7 @@ export default function App() {
 
             {bundle && (
               <div
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
                 title={isApiMode ? t(lang, "header.apiTitle") : t(lang, "header.offlineDemoTitle")}
               >
                 <span
@@ -1783,11 +1719,11 @@ export default function App() {
                   setCmdQuery("");
                   setCmdOpen(true);
                 }}
-                title={`${t(lang, "cmd.btn")} (⌘K)`}
-                className="inline-flex items-center gap-1.5 h-8 px-2 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-xs text-[#57534E] dark:text-[#8E8E93] hover:text-[#1A1918] dark:hover:text-[#F5F5F7] hover:border-[#D6D3D1] dark:hover:border-[#3A3A44] transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0"
+                title={t(lang, "cmd.btn")}
+                aria-label={t(lang, "cmd.btn")}
+                className="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-[#57534E] dark:text-[#8E8E93] hover:text-[#1A1918] dark:hover:text-[#F5F5F7] hover:border-[#D6D3D1] dark:hover:border-[#3A3A44] transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0"
               >
-                <Command className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <kbd className="font-mono text-[10px] font-semibold tracking-tight">⌘K</kbd>
+                <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
               </button>
             )}
             <LangSwitcher lang={lang} onChange={handleLangChange} />
@@ -1874,6 +1810,12 @@ export default function App() {
           >
             <p>{uploadError.message}</p>
 
+            {uploadError.hint && (
+              <p className="mt-1.5 text-xs text-[#57534E] dark:text-[#D1D1D6]">
+                <span className="font-semibold">{t(lang, "upload.hintLabel")}:</span> {uploadError.hint}
+              </p>
+            )}
+
             {uploadError.missing?.length > 0 && (
               <div className="mt-2 space-y-1">
                 <div className="text-xs font-medium">{t(lang, "upload.missingCols")}</div>
@@ -1907,6 +1849,15 @@ export default function App() {
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
+              {uploadError.repairedFile && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleFileUpload(uploadError.repairedFile, { skipValidation: true })}
+                >
+                  {t(lang, "upload.fixAndUpload")}
+                </Button>
+              )}
               <Button variant="secondary" size="sm" icon={Upload} onClick={triggerFilePicker}>
                 {t(lang, "upload.chooseAnother")}
               </Button>
@@ -2104,34 +2055,6 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE6DF]/70 dark:border-[#232329]">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#57534E] dark:text-[#8E8E93] mr-1">
-                    <Zap className="w-3 h-3 text-[#E5484D] shrink-0" aria-hidden="true" />
-                    <span>{t(lang, "stream.injectTitle")}:</span>
-                  </span>
-                  {["transit", "travel", "night", "payroll"].map((scenarioKey) => {
-                    const busy = injectingScenario === scenarioKey;
-                    const isSafe = scenarioKey === "payroll";
-                    return (
-                      <button
-                        key={scenarioKey}
-                        type="button"
-                        disabled={Boolean(injectingScenario)}
-                        onClick={() => handleInjectStreamEvent(scenarioKey)}
-                        className={cx(
-                          "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50",
-                          isSafe
-                            ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-[#30A46C] hover:bg-emerald-500/10"
-                            : "border-[#EAE6DF] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F] text-[#1A1918] dark:text-[#D1D1D6] hover:border-[#E5484D]/50 hover:text-[#E5484D]"
-                        )}
-                      >
-                        {busy && <Spinner className="w-3 h-3" />}
-                        <span>{t(lang, `stream.scenario.${scenarioKey}`)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
                 {streamLastTx && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] px-3 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#1A1918] dark:text-[#F5F5F7]">
@@ -2145,27 +2068,11 @@ export default function App() {
                         {formatAmount(streamLastTx.amount)}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      {streamLastTx._source && (
-                        <span
-                          className={cx(
-                            "rounded-md px-1.5 py-0.5 text-[10px] font-medium border",
-                            streamLastTx._source === "api"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-[#30A46C]"
-                              : "border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-[#78716C] dark:text-[#8E8E93]"
-                          )}
-                        >
-                          {streamLastTx._source === "api"
-                            ? t(lang, "stream.apiLive")
-                            : t(lang, "stream.localScore")}
-                        </span>
-                      )}
-                      <LocalizedRiskBadge
-                        score={streamLastTx.risk_score}
-                        level={streamLastTx.risk_level}
-                        lang={lang}
-                      />
-                    </div>
+                    <LocalizedRiskBadge
+                      score={streamLastTx.risk_score}
+                      level={streamLastTx.risk_level}
+                      lang={lang}
+                    />
                   </div>
                 )}
 
@@ -2510,7 +2417,7 @@ export default function App() {
             <Button
               variant="secondary"
               size="lg"
-              icon={Command}
+              icon={Search}
               disabled={!bundle}
               onClick={() => {
                 setMobileMenuOpen(false);
@@ -2672,11 +2579,22 @@ export default function App() {
               </div>
             </dl>
 
-            {/* Карта невозможного перемещения по Казахстану */}
+            {/* Компактный граф перевода */}
+            {selectedTxMiniGraph && (
+              <GraphCanvas
+                compact
+                graph={selectedTxMiniGraph}
+                title={t(lang, "modal.txTransferGraph")}
+                lang={lang}
+                onNodeClick={(node) => node?.id && handleOpenAccount(node.id)}
+              />
+            )}
+
+            {/* Карта перемещения по Казахстану (для любых межгородских переводов) */}
             {selectedTxTravelProps && (
               <div className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-                  {t(lang, "modal.txTravel")}
+                  {t(lang, selectedTxTravelProps.isSuspicious ? "modal.txTravel" : "modal.txRouteNormal")}
                 </h3>
                 <KazakhstanTravelMap {...selectedTxTravelProps} lang={lang} />
               </div>
@@ -2979,7 +2897,7 @@ export default function App() {
                       handleDismissToast(toastId);
                     }}
                   >
-                    {targetCaseId ? t(lang, "stream.toastOpenCase") : t(lang, "stream.toastOpenTx")}
+                    {targetCaseId ? t(lang, "stream.toastOpenCase", { id: targetCaseId }) : t(lang, "stream.toastOpenTx")}
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </Button>
 

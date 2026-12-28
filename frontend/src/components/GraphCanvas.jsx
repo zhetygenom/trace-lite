@@ -223,6 +223,8 @@ export function GraphCanvas({
   selectedNodeId = null,
   txById = null,
   lang = "ru",
+  className = "",
+  compact = false,
 }) {
   const markerPrefix = useId().replace(/:/g, "");
   const isMobile = useIsMobile();
@@ -610,7 +612,6 @@ export function GraphCanvas({
     isStepMode,
     activeStepObj,
     currentStep,
-    lang,
   ]);
 
   // Перетаскивание полотна (pan)
@@ -691,7 +692,7 @@ export function GraphCanvas({
   };
 
   return (
-    <Card className="overflow-hidden flex flex-col">
+    <Card className={cx("overflow-hidden flex flex-col", className)}>
       {/* Тулбар */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316]">
         <div className="flex items-center gap-2 min-w-0">
@@ -705,7 +706,7 @@ export function GraphCanvas({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {!compact && (<div className="flex flex-wrap items-center gap-2">
           {/* Переключатель «Схема | По шагам» */}
           {hasSteps && (
             <div
@@ -803,13 +804,13 @@ export function GraphCanvas({
               <Maximize2 className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </div>)}
       </div>
 
       {/* Полотно графа */}
       <div
         className={cx(
-          "relative w-full bg-white dark:bg-[#131316]",
+          "relative w-full flex-1 flex flex-col bg-white dark:bg-[#131316]",
           "bg-[radial-gradient(#E7E5E4_1px,transparent_1px)] dark:bg-[radial-gradient(#232329_1px,transparent_1px)] [background-size:16px_16px]"
         )}
       >
@@ -834,7 +835,7 @@ export function GraphCanvas({
             onPointerCancel={handlePointerUp}
             className={cx("block w-full select-none cursor-grab active:cursor-grabbing",
               zoom.scale > 1 ? "touch-none" : "touch-pan-y",
-              isLinear ? "h-[150px] sm:h-[190px]" : compactLabels ? "h-[560px]" : "h-[480px] sm:h-[460px]")}
+              compact ? "h-[160px] sm:h-[180px]" : isLinear ? "h-[150px] sm:h-[190px]" : compactLabels ? "h-[560px]" : "h-[480px] sm:h-[460px] flex-1")}
           >
             <defs>
               {Object.entries(RISK_STROKE_COLORS).map(([lvl, color]) => (
@@ -1445,7 +1446,7 @@ export function GraphCanvas({
       )}
 
       {/* Легенда */}
-      <div className="px-4 py-3 border-t border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316]">
+      {!compact && (<div className="px-4 py-3 border-t border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316]">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#57534E] dark:text-[#8E8E93]">
           <span className="inline-flex items-center gap-1.5">
             <span
@@ -1492,7 +1493,7 @@ export function GraphCanvas({
             <span>{t(lang, "graph.legendDir")}</span>
           </span>
         </div>
-      </div>
+      </div>)}
     </Card>
   );
 }
