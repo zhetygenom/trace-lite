@@ -17,8 +17,10 @@ import {
   Merge,
   MoonStar,
   RefreshCw,
-  ShieldCheck,
+  Search,
+  Send,
   ShieldOff,
+  SlidersHorizontal,
   Sparkles,
   User,
   X,
@@ -28,13 +30,22 @@ import {
   Alert,
   Button,
   Card,
+  Modal,
   RiskRuler,
   ShortHistoryBadge,
   SkeletonBlock,
 } from "./ui";
 import { GraphCanvas } from "./GraphCanvas";
-import { fetchExplain, fetchGraph, formatAmount, formatDuration } from "../lib/data";
-import { reviewStatusLabel, riskLabel, roleLabelLocalized, t } from "../lib/i18n";
+import { fetchExplain, fetchGraph, formatAmount } from "../lib/data";
+import {
+  formatDurationLocalized,
+  localizeCaseTitle,
+  localizeReasonText,
+  reviewStatusLabel,
+  riskLabel,
+  roleLabelLocalized,
+  t,
+} from "../lib/i18n";
 
 const CASE_TYPES = [
   { key: "diamond", Icon: Diamond },
@@ -136,25 +147,114 @@ function LocalizedReviewChip({ status, lang }) {
   );
 }
 
-function formatShortCaseTitle(title) {
-  if (!title || typeof title !== "string") return "";
-  let next = title.trim();
-  next = next.replace(/^Ромб-распределение\b/i, "Ромб-схема");
-  const collectorMatch = next.match(/^(Сборщик\s*·\s*)(\d+)\s+входящих.*$/i);
-  if (collectorMatch) {
-    const n = Number(collectorMatch[2]);
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    const word =
-      mod10 === 1 && mod100 !== 11
-        ? "вход"
-        : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
-          ? "входа"
-          : "входов";
-    next = `${collectorMatch[1]}${n} ${word}`;
-  }
-  return next;
+function AssistantOrbIcon({ thinking = false, size = 20 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <g className={thinking ? "animate-orb-spin" : "animate-orb-spin-slow"}>
+        <circle
+          cx="12"
+          cy="12"
+          r="9.5"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeDasharray={thinking ? "14 7 5 7" : "22 8"}
+          strokeLinecap="round"
+          className={thinking ? "text-[#E5484D]" : "text-[#F5A623]"}
+        />
+        <circle
+          cx="12"
+          cy="2.5"
+          r="1.8"
+          className={thinking ? "fill-[#E5484D]" : "fill-[#F5A623]"}
+        />
+      </g>
+      <g className={thinking ? "animate-orb-reverse" : ""}>
+        <circle
+          cx="12"
+          cy="12"
+          r="6"
+          stroke="currentColor"
+          strokeWidth="1.1"
+          strokeDasharray="6 6"
+          strokeLinecap="round"
+          className="text-[#E5484D]/70 dark:text-[#F5A623]/70"
+        />
+      </g>
+      <circle
+        cx="12"
+        cy="12"
+        r="3.2"
+        className={cx(
+          "animate-orb-breathe",
+          thinking ? "fill-[#E5484D]" : "fill-[#F5A623]"
+        )}
+      />
+    </svg>
+  );
 }
+
+function buildCustomCaseAnswer(question, activeCase, participants, lang) {
+  if (!activeCase) return "";
+  const q = String(question || "").trim().toLowerCase();
+  if (!q) return "";
+
+  const sinks = participants.filter((p) => p.ui_role === "sink");
+  const transits = participants.filter((p) => p.ui_role === "transit");
+  const channels = Array.isArray(activeCase.channels) ? activeCase.channels.filter(Boolean) : [];
+  const atmUsed = hasAtmChannel(channels);
+  const topReasons = Array.isArray(activeCase.top_reasons) ? activeCase.top_reasons : [];
+  const leadReason = topReasons[0] ? localizeReasonText(topReasons[0], lang) : "";
+
+  if (/ложн|false|ошиб|қате|норма|legit|salary|зарплат/.test(q)) {
+    return buildDeterministicFollowUp("false_positive", activeCase, participants, lang);
+  }
+  if (/рол|role|кто|who|участник|рөл|дроп|drop|сбор|sink|транзит|transit/.test(q)) {
+    return buildDeterministicFollowUp("roles", activeCase, participants, lang);
+  }
+  if (/провер|check|шаг|step|дел|action|приоритет|тексер|дальше|next/.test(q)) {
+    return buildDeterministicFollowUp("priority", activeCase, participants, lang);
+  }
+  if (/atm|банкомат|нал|cash|канал|channel/.test(q)) {
+    if (lang === "en") {
+      return atmUsed
+        ? `ATM channel is present in case ${activeCase.id} (channels: ${channels.join(", ")}). Check withdrawal terminal and timing right after the incoming transfer.`
+        : `No ATM cash-out was detected in case ${activeCase.id} (channels: ${channels.join(", ") || "mobile/card"}).`;
+    }
+    if (lang === "kz") {
+      return atmUsed
+        ? `${activeCase.id} ісінде ATM арнасы тіркелген (арналар: ${channels.join(", ")}). Кіріс аударымнан кейінгі терминал мен уақытты тексеріңіз.`
+        : `${activeCase.id} ісінде ATM арқылы қолма-қол ақша шығару тіркелмеген (арналар: ${channels.join(", ") || "mobile/card"}).`;
+    }
+    return atmUsed
+      ? `В деле ${activeCase.id} зафиксирован канал ATM (всего: ${channels.join(", ")}). Проверьте терминал и интервал между зачислением и снятием наличных.`
+      : `В деле ${activeCase.id} снятие через ATM не зафиксировано (каналы: ${channels.join(", ") || "mobile/card"}).`;
+  }
+  if (/сумм|amount|сома|скольк|время|time|минут|уақыт|быстр|speed/.test(q)) {
+    if (lang === "en") {
+      return `Case ${activeCase.id}: ${formatAmount(activeCase.total_in)} inflow → ${formatAmount(activeCase.total_out)} outflow across ${activeCase.n_tx} ops within ${formatDurationLocalized(activeCase.duration_min, lang)}.`;
+    }
+    if (lang === "kz") {
+      return `${activeCase.id} ісі: кіріс ${formatAmount(activeCase.total_in)} → шығыс ${formatAmount(activeCase.total_out)}, ${activeCase.n_tx} оп. ${formatDurationLocalized(activeCase.duration_min, lang)} ішінде.`;
+    }
+    return `По делу ${activeCase.id}: входящий поток ${formatAmount(activeCase.total_in)} → исходящий ${formatAmount(activeCase.total_out)} за ${activeCase.n_tx} оп. (${formatDurationLocalized(activeCase.duration_min, lang)}).`;
+  }
+
+  if (lang === "en") {
+    return `Case ${activeCase.id} (${localizeCaseTitle(activeCase, lang)}) scored ${Math.round(Number(activeCase.score) || 0)}/100 across ${participants.length} accounts (${sinks.length} sink, ${transits.length} transit).${leadReason ? ` Main signal: ${leadReason}.` : ""} Final review remains with the analyst.`;
+  }
+  if (lang === "kz") {
+    return `${activeCase.id} ісі (${localizeCaseTitle(activeCase, lang)}) ${Math.round(Number(activeCase.score) || 0)}/100 ұпай алды, ${participants.length} шот қатысады.${leadReason ? ` Негізгі сигнал: ${leadReason}.` : ""} Соңғы шешімді аналитик қабылдайды.`;
+  }
+  return `Дело ${activeCase.id} (${localizeCaseTitle(activeCase, lang)}): риск ${Math.round(Number(activeCase.score) || 0)}/100, участников ${participants.length} (точек сбора: ${sinks.length}, транзит: ${transits.length}).${leadReason ? ` Главный сигнал: ${leadReason}.` : ""} Итоговое решение принимает аналитик.`;
+}
+
 
 function buildDeterministicFollowUp(questionKey, activeCase, participants, lang) {
   if (!activeCase) return "";
@@ -177,7 +277,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
         parts.push(`Collection/cash-out (${sinks.map((p) => p.id).join(", ")}): receives aggregated inflows.`);
       }
       if (transits.length > 0) {
-        parts.push(`Transit (${transits.map((p) => p.id).join(", ")}): passes funds onward within ${formatDuration(activeCase.duration_min, lang)}.`);
+        parts.push(`Transit (${transits.map((p) => p.id).join(", ")}): passes funds onward within ${formatDurationLocalized(activeCase.duration_min, lang)}.`);
       }
       if (victims.length > 0) {
         parts.push(`Possible payer (${victims.map((p) => p.id).join(", ")}): origin of incoming funds (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -193,7 +293,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
         parts.push(`Жинақтау/шығару нүктесі (${sinks.map((p) => p.id).join(", ")}): кіріс ағындарын өзіне жинайды.`);
       }
       if (transits.length > 0) {
-        parts.push(`Транзиттік делдал (${transits.map((p) => p.id).join(", ")}): қаражатты ${formatDuration(activeCase.duration_min, lang)} ішінде әрі қарай өткізеді.`);
+        parts.push(`Транзиттік делдал (${transits.map((p) => p.id).join(", ")}): қаражатты ${formatDurationLocalized(activeCase.duration_min, lang)} ішінде әрі қарай өткізеді.`);
       }
       if (victims.length > 0) {
         parts.push(`Ықтимал төлеуші (${victims.map((p) => p.id).join(", ")}): бастапқы аударым көзі (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -208,7 +308,7 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
       parts.push(`Точка сбора/вывода (${sinks.map((p) => p.id).join(", ")}): аккумулирует входящий поток.`);
     }
     if (transits.length > 0) {
-      parts.push(`Транзит (${transits.map((p) => p.id).join(", ")}): пропускает средства дальше за ${formatDuration(activeCase.duration_min, lang)}.`);
+      parts.push(`Транзит (${transits.map((p) => p.id).join(", ")}): пропускает средства дальше за ${formatDurationLocalized(activeCase.duration_min, lang)}.`);
     }
     if (victims.length > 0) {
       parts.push(`Возможный плательщик (${victims.map((p) => p.id).join(", ")}): источник входящих переводов (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
@@ -221,7 +321,8 @@ function buildDeterministicFollowUp(questionKey, activeCase, participants, lang)
   }
 
   if (questionKey === "priority") {
-    const leadReason = topReasons[0]?.text ? `«${signalText(topReasons[0], lang)}»` : null;
+    const localizedLead = topReasons[0] ? localizeReasonText(topReasons[0], lang) : null;
+    const leadReason = localizedLead ? `«${localizedLead}»` : null;
     if (lang === "en") {
       const target = primaryAcc
         ? `Start with ${primaryAcc.id} (risk ${Math.round(Number(primaryAcc.risk_score) || 0)}/100).`
@@ -332,7 +433,7 @@ function buildDraftPlainText(activeCase, explain, lang) {
   const { summary, facts = [], unknowns = [], next_steps = [] } = explain.draft;
   const lines = [
     t(lang, "assistant.disclaimer"),
-    activeCase ? `${t(lang, "case.label", { id: activeCase.id })}: ${activeCase.title} (${activeCase.score}/100)` : "",
+    activeCase ? `${t(lang, "case.label", { id: activeCase.id })}: ${localizeCaseTitle(activeCase, lang)} (${activeCase.score}/100)` : "",
     "",
     `${t(lang, "assistant.summary")}:`,
     summary || "",
@@ -392,6 +493,10 @@ export function CaseView({
   }, [bundleTransactions]);
 
   const [typeFilter, setTypeFilter] = useState("all");
+  const [allCasesOpen, setAllCasesOpen] = useState(false);
+  const [caseSort, setCaseSort] = useState("priority");
+  const [caseStatusFilter, setCaseStatusFilter] = useState("all");
+  const [caseSearch, setCaseSearch] = useState("");
   const [mobileOpen, setMobileOpen] = useState(Boolean(selectedCaseId));
   const [mobileTab, setMobileTab] = useState("graph"); // "graph" | "analysis" | "participants"
 
@@ -416,6 +521,9 @@ export function CaseView({
   });
   const [copiedCaseId, setCopiedCaseId] = useState(null);
   const [quickQuestionByCase, setQuickQuestionByCase] = useState({});
+  const [customQuestion, setCustomQuestion] = useState("");
+  const [customAnswerByCase, setCustomAnswerByCase] = useState({});
+  const [qaThinking, setQaThinking] = useState(false);
 
   // Доступные типы схем в текущем наборе
   const availableTypes = useMemo(() => {
@@ -429,9 +537,17 @@ export function CaseView({
       : "all";
 
   const filteredCases = useMemo(() => {
-    if (activeFilter === "all") return cases;
-    return cases.filter((c) => c.type === activeFilter);
-  }, [cases, activeFilter]);
+    const list =
+      activeFilter === "all" ? [...cases] : cases.filter((c) => c.type === activeFilter);
+    const priorityWeight = (c) => {
+      const st = reviews?.[c.id]?.status;
+      const unreviewedBonus = !st ? 1000 : st === "flagged" ? 500 : 0;
+      const atmBonus = hasAtmChannel(c.channels) ? 15 : 0;
+      const scoreVal = Number(c.score) || 0;
+      return unreviewedBonus + scoreVal * 5 + atmBonus + Math.min(20, (Number(c.total_in) || 0) / 100000);
+    };
+    return list.sort((a, b) => priorityWeight(b) - priorityWeight(a));
+  }, [cases, activeFilter, reviews]);
 
   const activeCase = useMemo(() => {
     if (cases.length === 0) return null;
@@ -441,6 +557,55 @@ export function CaseView({
     }
     return filteredCases[0] || cases[0];
   }, [cases, filteredCases, selectedCaseId]);
+
+  const sidebarCases = useMemo(() => {
+    const top = filteredCases.slice(0, 2);
+    if (
+      activeCase &&
+      filteredCases.some((c) => c.id === activeCase.id) &&
+      !top.some((c) => c.id === activeCase.id)
+    ) {
+      return [top[0], activeCase].filter(Boolean);
+    }
+    return top;
+  }, [filteredCases, activeCase]);
+
+  const hiddenCasesCount = Math.max(0, filteredCases.length - sidebarCases.length);
+
+  const modalCases = useMemo(() => {
+    const q = caseSearch.trim().toLowerCase();
+    const list = cases.filter((c) => {
+      if (activeFilter !== "all" && c.type !== activeFilter) return false;
+      const st = reviews?.[c.id]?.status || "unreviewed";
+      if (caseStatusFilter !== "all" && st !== caseStatusFilter) return false;
+      if (!q) return true;
+      const title = localizeCaseTitle(c, lang).toLowerCase();
+      const accs = Array.isArray(c.accounts) ? c.accounts.join(" ").toLowerCase() : "";
+      return (
+        String(c.id || "").toLowerCase().includes(q) ||
+        title.includes(q) ||
+        accs.includes(q)
+      );
+    });
+    const priorityWeight = (c) => {
+      const st = reviews?.[c.id]?.status;
+      const unreviewedBonus = !st ? 1000 : st === "flagged" ? 500 : 0;
+      const atmBonus = hasAtmChannel(c.channels) ? 15 : 0;
+      const scoreVal = Number(c.score) || 0;
+      return unreviewedBonus + scoreVal * 5 + atmBonus + Math.min(20, (Number(c.total_in) || 0) / 100000);
+    };
+    return [...list].sort((a, b) => {
+      if (caseSort === "risk") return (Number(b.score) || 0) - (Number(a.score) || 0);
+      if (caseSort === "amount") return (Number(b.total_in) || 0) - (Number(a.total_in) || 0);
+      if (caseSort === "duration") {
+        const da = Number.isFinite(Number(a.duration_min)) ? Number(a.duration_min) : 999999;
+        const db = Number.isFinite(Number(b.duration_min)) ? Number(b.duration_min) : 999999;
+        return da - db;
+      }
+      if (caseSort === "txCount") return (Number(b.n_tx) || 0) - (Number(a.n_tx) || 0);
+      return priorityWeight(b) - priorityWeight(a);
+    });
+  }, [cases, activeFilter, caseStatusFilter, caseSearch, caseSort, reviews, lang]);
 
   const reviewedCount = useMemo(() => {
     return cases.reduce((acc, c) => {
@@ -539,7 +704,8 @@ export function CaseView({
   };
 
   // Черновик справки
-  const activeExplain = activeCase ? explainByCase[`${lang}:${activeCase.id}`] || null : null;
+  const activeExplainKey = activeCase ? `${activeCase.id}:${lang}` : null;
+  const activeExplain = activeExplainKey ? explainByCase[activeExplainKey] || null : null;
   const explainLoading = Boolean(activeCase && explainLoadingCaseId === activeCase.id);
   const explainError =
     activeCase && explainErrorState.caseId === activeCase.id
@@ -559,8 +725,9 @@ export function CaseView({
         caseId: targetCaseId,
         lang,
         bundle,
+        lang,
       });
-      setExplainByCase((prev) => ({ ...prev, [`${lang}:${targetCaseId}`]: data }));
+      setExplainByCase((prev) => ({ ...prev, [`${targetCaseId}:${lang}`]: data }));
     } catch (err) {
       setExplainErrorState({
         caseId: targetCaseId,
@@ -588,7 +755,6 @@ export function CaseView({
   };
 
   const mediumTxCount = Number(bundle?.summary?.tx_levels?.medium) || 0;
-  const guard = bundle?.summary?.guard || null;
 
   // Пустое состояние — нет подозрительных схем
   if (cases.length === 0) {
@@ -606,24 +772,6 @@ export function CaseView({
           >
             <span>{t(lang, "case.mediumTxBanner", { count: mediumTxCount })}</span>
           </button>
-        )}
-
-        {guard && (
-          <Card className="p-4 max-w-md">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
-              <ShieldCheck
-                className="w-4 h-4 text-[#30A46C] shrink-0"
-                aria-hidden="true"
-              />
-              <span>{t(lang, "case.guardTitle")}</span>
-            </div>
-            <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-              <li>{t(lang, "case.guardSalary", { count: guard.salary_tx })}</li>
-              <li>{t(lang, "case.guardMerchants", { count: guard.merchants })}</li>
-              <li>{t(lang, "case.guardGroup", { count: guard.group_tx })}</li>
-              <li>{t(lang, "case.guardLargePurchase", { amount: formatAmount(guard.max_safe_amount) })}</li>
-            </ul>
-          </Card>
         )}
       </div>
     );
@@ -657,7 +805,7 @@ export function CaseView({
       <GraphCanvas
         graph={activeGraph}
         loading={graphLoading}
-        title={activeCase ? `${activeCase.id} · ${activeCase.title}` : t(lang, "case.graphFallbackTitle")}
+        title={activeCase ? `${activeCase.id} · ${localizeCaseTitle(activeCase, lang)}` : t(lang, "case.graphFallbackTitle")}
         selectedNodeId={selectedNode?.id ?? null}
         txById={txById}
         lang={lang}
@@ -728,7 +876,7 @@ export function CaseView({
             {t(lang, "case.label", { id: activeCase.id })}
           </div>
           <h2 className="font-editorial text-xl font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug">
-            {activeCase.title}
+            {localizeCaseTitle(activeCase, lang)}
           </h2>
         </div>
 
@@ -751,7 +899,7 @@ export function CaseView({
           <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
         </div>
 
-        <RiskRuler lang={lang} score={activeScore} threshold={70} />
+        <RiskRuler score={activeScore} threshold={70} lang={lang} />
 
         {anyShortHistory && (
           <div>
@@ -797,7 +945,7 @@ export function CaseView({
                     <li key={`${reason.code}-${idx}`} className="space-y-1">
                       <div className="flex items-start justify-between gap-2 text-xs">
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                          <span title={reason.text}>{signalText(reason, lang)}</span>
+                          {localizeReasonText(reason, lang)}
                         </span>
                         <span className="font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7] shrink-0">
                           +{pts}
@@ -880,7 +1028,7 @@ export function CaseView({
         </label>
         <textarea
           id={`case-note-${activeCase?.id}`}
-          rows={3}
+          rows={2}
           value={activeNote}
           onChange={handleNoteChange}
           placeholder={t(lang, "case.notePlaceholder")}
@@ -906,6 +1054,27 @@ export function CaseView({
     { key: "false_positive", label: t(lang, "assistant.q.falsePositive") },
   ];
 
+  const activeCustomEntry = activeCase ? customAnswerByCase[activeCase.id] || null : null;
+
+  const handleAskCustomQuestion = (e) => {
+    e.preventDefault();
+    const trimmed = customQuestion.trim();
+    if (!trimmed || !activeCase || qaThinking) return;
+    const targetCase = activeCase;
+    const targetParticipants = participants;
+    const targetLang = lang;
+    setQaThinking(true);
+    setCustomQuestion("");
+    window.setTimeout(() => {
+      const answer = buildCustomCaseAnswer(trimmed, targetCase, targetParticipants, targetLang);
+      setCustomAnswerByCase((prev) => ({
+        ...prev,
+        [targetCase.id]: { question: trimmed, answer },
+      }));
+      setQaThinking(false);
+    }, 420);
+  };
+
   const renderExplainSection = () => (
     <div className="border-t border-[#E7E5E4] dark:border-[#232329]">
       {/* Кнопка-триггер «Спросить помощника» */}
@@ -915,8 +1084,8 @@ export function CaseView({
         aria-expanded={assistantOpen}
         className="w-full flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 text-left transition-all duration-150 hover:bg-[#F5F4F0]/60 dark:hover:bg-[#1A1A1F]/60 cursor-pointer"
       >
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2.5 min-w-0">
+          <AssistantOrbIcon thinking={explainLoading || qaThinking} size={20} />
           <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
             {t(lang, "assistant.trigger")}
           </span>
@@ -925,11 +1094,10 @@ export function CaseView({
           </span>
         </span>
         <span className="inline-flex items-center gap-2 shrink-0">
-          {activeExplain?.source && (
-            <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
-              {activeExplain.source === "llm"
-                ? t(lang, "assistant.sourceLlm")
-                : t(lang, "assistant.sourceTemplate")}
+          {activeExplain?.source === "llm" && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-[#30A46C]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#30A46C] animate-pulse" aria-hidden="true" />
+              {t(lang, "assistant.sourceLlm")}
             </span>
           )}
           <ChevronDown
@@ -946,16 +1114,22 @@ export function CaseView({
         <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-0.5 space-y-3 animate-fade-up">
           <Button
             variant="secondary"
-            icon={Sparkles}
             disabled={explainLoading}
             onClick={handleGenerateExplain}
             className="w-full"
           >
-            {explainLoading
-              ? t(lang, "assistant.loading")
-              : activeExplain
-                ? t(lang, "assistant.refreshBtn")
-                : t(lang, "assistant.explainBtn")}
+            {explainLoading ? (
+              <AssistantOrbIcon thinking size={16} />
+            ) : (
+              <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {explainLoading
+                ? t(lang, "assistant.loading")
+                : activeExplain
+                  ? t(lang, "assistant.refreshBtn")
+                  : t(lang, "assistant.explainBtn")}
+            </span>
           </Button>
 
           {explainError && (
@@ -1054,7 +1228,14 @@ export function CaseView({
               {/* Подвал черновика */}
               <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
                 <div className="flex items-center justify-between gap-2">
-                  <span>{t(lang, activeExplain.source === "llm" ? "assistant.anonymized" : "assistant.local")}</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{t(lang, "assistant.anonymized")}</span>
+                    {activeExplain?.source && activeExplain.source !== "llm" && (
+                      <span className="text-[10px] opacity-45 shrink-0">
+                        · {t(lang, "assistant.sourceTemplate")}
+                      </span>
+                    )}
+                  </span>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1131,12 +1312,54 @@ export function CaseView({
               )}
             </div>
           )}
+
+          {/* Интерактивный вопрос помощнику по текущему делу */}
+          <form onSubmit={handleAskCustomQuestion} className="pt-1 space-y-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={customQuestion}
+                onChange={(e) => setCustomQuestion(e.target.value)}
+                placeholder={t(lang, "assistant.askPlaceholder")}
+                disabled={qaThinking}
+                className="flex-1 min-w-0 h-9 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] px-3 text-xs text-[#111113] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7]"
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={qaThinking || !customQuestion.trim()}
+                aria-label={t(lang, "assistant.askBtn")}
+                className="h-9 px-3 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+
+            {qaThinking && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 px-3 py-2 text-xs text-[#57534E] dark:text-[#8E8E93] animate-fade-up">
+                <AssistantOrbIcon thinking size={16} />
+                <span>{t(lang, "assistant.thinking")}</span>
+              </div>
+            )}
+
+            {!qaThinking && activeCustomEntry && (
+              <div className="rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 p-3 space-y-1 text-xs animate-fade-up">
+                <div className="font-medium text-[#111113] dark:text-[#F5F5F7]">
+                  {activeCustomEntry.question}
+                </div>
+                <p className="leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                  {activeCustomEntry.answer}
+                </p>
+              </div>
+            )}
+          </form>
         </div>
       )}
     </div>
   );
 
-  // Секция 5: Участники дела
+  // Секция 5: Участники дела (компактная 2-колоночная сетка на широких экранах)
   const renderParticipantsSection = ({ borderTop = true } = {}) => (
     <AccordionItem
       title={t(lang, "case.participantsTitle")}
@@ -1148,9 +1371,12 @@ export function CaseView({
         </span>
       }
     >
-      <ul className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329]">
+      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {participants.map((acc) => (
-          <li key={acc.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+          <li
+            key={acc.id}
+            className="rounded-lg border border-[#E7E5E4]/80 dark:border-[#232329] bg-[#FAF9F6]/70 dark:bg-[#1A1A1F]/40 px-3 py-2 space-y-1.5"
+          >
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -1177,8 +1403,8 @@ export function CaseView({
   const renderCaseListColumn = () => (
     <aside
       className={cx(
-        "w-full md:w-[320px] xl:w-[340px] shrink-0 space-y-3",
-        mobileOpen ? "hidden md:block" : "block"
+        "w-full flex-col gap-3 h-full",
+        mobileOpen ? "hidden md:flex" : "flex"
       )}
     >
       {/* Прогресс-бар */}
@@ -1242,9 +1468,9 @@ export function CaseView({
         </div>
       )}
 
-      {/* Список карточек дел */}
+      {/* Топ-2 приоритетных дела в сайдбаре */}
       <div className="space-y-2.5">
-        {filteredCases.map((c) => {
+        {sidebarCases.map((c) => {
           const isSelected = activeCase?.id === c.id;
           const level = resolveRiskLevel(c.score, c.risk_level ?? c.level);
           const TypeIcon = CASE_TYPE_MAP[c.type]?.Icon || GitCommitHorizontal;
@@ -1257,6 +1483,7 @@ export function CaseView({
               onClick={() => handleSelectCase(c.id)}
               role="button"
               tabIndex={0}
+              aria-current={isSelected ? "true" : undefined}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -1264,9 +1491,11 @@ export function CaseView({
                 }
               }}
               className={cx(
-                "p-3.5 border-l-[3px] cursor-pointer transition-all duration-150 hover:bg-[#FAF9F6] hover:border-[#D6D3D1] dark:hover:bg-[#1A1A1F]/70 dark:hover:border-[#3A3A44]",
+                "p-3.5 border-l-[3px] cursor-pointer card-interactive",
                 getRiskLeftBorder(level),
-                isSelected && "ring-2 ring-[#111113] dark:ring-[#F5F5F7]"
+                isSelected
+                  ? "bg-[#FAF9F6] dark:bg-[#1B1B22] border-[#111113]/40 dark:border-[#E5484D]/60 ring-1 ring-inset ring-[#111113]/25 dark:ring-[#E5484D]/45 shadow-xs"
+                  : "hover:bg-[#FAF9F6] hover:border-[#D6D3D1] dark:hover:bg-[#1A1A1F]/70 dark:hover:border-[#3A3A44]"
               )}
             >
               {/* Строка 1: иконка + полный заголовок без truncate + RiskBadge */}
@@ -1277,7 +1506,7 @@ export function CaseView({
                     aria-hidden="true"
                   />
                   <span className="text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug break-words">
-                    {formatShortCaseTitle(c.title)}
+                    {localizeCaseTitle(c, lang)}
                   </span>
                 </div>
                 <LocalizedRiskBadge score={c.score} level={level} lang={lang} />
@@ -1297,7 +1526,7 @@ export function CaseView({
                   {c.n_tx} {t(lang, "case.opsUnit")}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                  {formatDuration(c.duration_min, lang)}
+                  {formatDurationLocalized(c.duration_min, lang)}
                 </span>
                 {showAtm && (
                   <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
@@ -1307,185 +1536,365 @@ export function CaseView({
               </div>
 
               {/* Строка 4: главная причина */}
-              {c.top_reasons?.[0]?.text && (
+              {localizeReasonText(c.top_reasons?.[0], lang) && (
                 <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93] line-clamp-1">
-                  <span title={c.top_reasons[0].text}>{signalText(c.top_reasons[0], lang)}</span>
+                  {localizeReasonText(c.top_reasons[0], lang)}
                 </p>
               )}
 
-              {/* Низ: ReviewChip */}
+              {/* Низ: ReviewChip + индикатор активного дела */}
               <div className="mt-2.5 flex items-center justify-between gap-2">
                 <LocalizedReviewChip status={reviewStatus} lang={lang} />
-                <span className="font-mono text-[11px] text-[#78716C] dark:text-[#8E8E93]">
-                  {c.id}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {isSelected && (
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-[#111113] text-white dark:bg-[#E5484D]/20 dark:text-[#E5484D]">
+                      {t(lang, "case.activeBadge")}
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                    {c.id}
+                  </span>
+                </div>
               </div>
             </Card>
           );
         })}
       </div>
 
-      {/* Ссылка на операции среднего риска */}
+      {/* Кнопка открытия полной очереди дел с сортировкой и поиском */}
+      <button
+        type="button"
+        onClick={() => setAllCasesOpen(true)}
+        className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] px-3.5 py-2.5 text-xs font-medium text-[#111113] dark:text-[#F5F5F7] hover:bg-[#FAF9F6] hover:border-[#D6D3D1] dark:hover:bg-[#1A1A1F] dark:hover:border-[#3A3A44] transition-all duration-150 active:scale-[0.98] cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[#78716C] dark:text-[#8E8E93] shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {hiddenCasesCount > 0
+              ? t(lang, "case.moreCasesBtn", { count: hiddenCasesCount, total: filteredCases.length })
+              : t(lang, "case.allCasesBtn", { count: cases.length })}
+          </span>
+        </span>
+        <ArrowRight className="w-3.5 h-3.5 text-[#78716C] dark:text-[#8E8E93] shrink-0" aria-hidden="true" />
+      </button>
+
+      {/* Ссылка на операции среднего риска — выравнивается по нижней границе графа на desktop */}
       {mediumTxCount > 0 && (
         <button
           type="button"
           onClick={() => onOpenMediumTx?.()}
-          className="w-full rounded-xl border border-[#F5A623]/35 bg-[#F5A623]/10 px-3.5 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-all duration-150 active:scale-[0.98] cursor-pointer"
+          className="w-full md:flex-1 flex items-center rounded-xl border border-[#F5A623]/35 bg-[#F5A623]/10 px-4 py-3 text-left text-xs font-medium leading-relaxed text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-all duration-150 active:scale-[0.98] cursor-pointer"
         >
-          {t(lang, "case.mediumTxBanner", { count: mediumTxCount })}
+          <span>{t(lang, "case.mediumTxBanner", { count: mediumTxCount })}</span>
         </button>
-      )}
-
-      {/* Карточка защиты от ложных тревог */}
-      {guard && (
-        <Card className="p-3.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
-            <ShieldCheck
-              className="w-4 h-4 text-[#30A46C] shrink-0"
-              aria-hidden="true"
-            />
-            <span>{t(lang, "case.guardTitle")}</span>
-          </div>
-          <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-            <li>{t(lang, "case.guardSalary", { count: guard.salary_tx })}</li>
-            <li>{t(lang, "case.guardMerchants", { count: guard.merchants })}</li>
-            <li>{t(lang, "case.guardGroup", { count: guard.group_tx })}</li>
-            <li>{t(lang, "case.guardLargePurchase", { amount: formatAmount(guard.max_safe_amount) })}</li>
-          </ul>
-        </Card>
       )}
     </aside>
   );
 
   return (
-    <div className="flex flex-col md:flex-row gap-4 items-start">
-      {/* Левая колонка: список дел */}
-      {renderCaseListColumn()}
+    <div className="space-y-4">
+      {/* Верхний ряд: очередь дел слева + граф справа (одинаковая высота на desktop) */}
+      <div className="grid grid-cols-1 md:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)] gap-4 items-stretch">
+        {renderCaseListColumn()}
 
-      {/* Правая область: на mobile показывается только когда дело открыто */}
-      {activeCase && (
-        <div
-          key={activeCaseKey}
-          className={cx(
-            "flex-1 min-w-0 w-full animate-fade-up",
-            mobileOpen ? "block" : "hidden md:block"
-          )}
-        >
-          {/* Mobile: липкая шапка «← Дела» + заголовок + бейдж + подвкладки */}
-          <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 pt-2 pb-2.5 mb-3 bg-[#FAF9F6]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#E7E5E4] dark:border-[#232329] space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] cursor-pointer shrink-0 transition-colors duration-150"
+        {activeCase && (
+          <div
+            key={activeCaseKey}
+            className={cx(
+              "min-w-0 w-full animate-fade-up",
+              mobileOpen ? "block" : "hidden md:block"
+            )}
+          >
+            {/* Mobile: липкая шапка «← Дела» + заголовок + бейдж + подвкладки */}
+            <div className="md:hidden sticky top-0 z-20 -mx-4 px-4 pt-2 pb-2.5 mb-3 bg-[#FAF9F6]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#E7E5E4] dark:border-[#232329] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] cursor-pointer shrink-0 transition-colors duration-150"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  <span>{t(lang, "case.mobileBack")}</span>
+                </button>
+                <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
+                  {localizeCaseTitle(activeCase, lang)}
+                </span>
+                <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
+              </div>
+
+              <div
+                role="tablist"
+                aria-label={t(lang, "tab.aria")}
+                className="grid grid-cols-3 rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]"
               >
-                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                <span>{t(lang, "case.mobileBack")}</span>
-              </button>
-              <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
-                {activeCase.title}
-              </span>
-              <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
+                {[
+                  { key: "graph", label: t(lang, "case.mobileTabGraph") },
+                  { key: "analysis", label: t(lang, "case.mobileTabAnalysis") },
+                  { key: "participants", label: t(lang, "case.mobileTabParticipants") },
+                ].map((tab, idx) => {
+                  const active = mobileTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setMobileTab(tab.key)}
+                      className={cx(
+                        "min-h-[40px] px-2 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer",
+                        idx > 0 && "border-l border-[#E7E5E4] dark:border-[#232329]",
+                        active
+                          ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
+                          : "text-[#57534E] hover:bg-[#F5F4F0] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div
-              role="tablist"
-              aria-label={t(lang, "tab.aria")}
-              className="grid grid-cols-3 rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]"
-            >
-              {[
-                { key: "graph", label: t(lang, "case.mobileTabGraph") },
-                { key: "analysis", label: t(lang, "case.mobileTabAnalysis") },
-                { key: "participants", label: t(lang, "case.mobileTabParticipants") },
-              ].map((tab, idx) => {
-                const active = mobileTab === tab.key;
+            {/* Mobile содержимое по подвкладкам */}
+            <div className="md:hidden space-y-4 pb-20">
+              {mobileTab === "graph" && renderGraphSection()}
+              {mobileTab === "analysis" && (
+                <Card className="overflow-hidden">
+                  {renderScoreSection()}
+                  {renderReasonsSection()}
+                  <div className="border-t border-[#EAE6DF] dark:border-[#232329]">{renderReviewSection()}</div>
+                  {renderExplainSection()}
+                </Card>
+              )}
+              {mobileTab === "participants" && (
+                <Card>{renderParticipantsSection({ borderTop: false })}</Card>
+              )}
+            </div>
+
+            {/* Mobile липкая нижняя панель с 2 кнопками ревью по 50% */}
+            <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 bg-white dark:bg-[#131316] border-t border-[#E7E5E4] dark:border-[#232329] p-2.5 grid grid-cols-2 gap-2">
+              <Button
+                variant={activeStatus === "flagged" ? "secondary" : "crimson"}
+                icon={Flag}
+                aria-pressed={activeStatus === "flagged"}
+                onClick={() => handleToggleStatus("flagged")}
+                className={cx(
+                  "w-full min-h-[44px]",
+                  activeStatus === "flagged" &&
+                    "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 ring-1 ring-[#E5484D]/35"
+                )}
+              >
+                {t(lang, "case.flagBtnShort")}
+              </Button>
+              <Button
+                variant="secondary"
+                icon={CheckCircle2}
+                aria-pressed={activeStatus === "cleared"}
+                onClick={() => handleToggleStatus("cleared")}
+                className={cx(
+                  "w-full min-h-[44px]",
+                  activeStatus === "cleared" &&
+                    "border-[#30A46C] text-emerald-700 bg-emerald-500/10 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 ring-1 ring-[#30A46C]/35"
+                )}
+              >
+                {t(lang, "case.clearBtnShort")}
+              </Button>
+            </div>
+
+            {/* Desktop & Tablet: граф в верхнем ряду */}
+            <div className="hidden md:block w-full min-w-0 h-full">
+              {renderGraphSection()}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Нижний ряд (Desktop & Tablet): карточка дела слева + расширенная аналитика справа на одном уровне */}
+      {activeCase && (
+        <div
+          key={`${activeCaseKey}-details`}
+          className="hidden md:grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch animate-fade-up"
+        >
+          <Card className="lg:col-span-5 w-full h-full flex flex-col overflow-hidden">
+            {renderScoreSection()}
+            {renderReasonsSection()}
+          </Card>
+
+          <Card className="lg:col-span-7 w-full h-full flex flex-col overflow-hidden">
+            {renderReviewSection()}
+            {renderExplainSection()}
+            {renderParticipantsSection()}
+          </Card>
+        </div>
+      )}
+
+      {/* Модалка полной очереди дел с поиском, статусом и сортировкой */}
+      <Modal
+        open={allCasesOpen}
+        onClose={() => setAllCasesOpen(false)}
+        title={t(lang, "case.allCasesTitle", { count: cases.length })}
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search
+                className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={caseSearch}
+                onChange={(e) => setCaseSearch(e.target.value)}
+                placeholder={t(lang, "case.searchPlaceholder")}
+                className="w-full h-9 pl-9 pr-8 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] text-xs sm:text-sm text-[#111113] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7]"
+              />
+              {caseSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCaseSearch("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#78716C] hover:text-[#111113] dark:text-[#8E8E93] dark:hover:text-[#F5F5F7] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <label
+                htmlFor="case-queue-sort"
+                className="text-xs text-[#78716C] dark:text-[#8E8E93] whitespace-nowrap"
+              >
+                {t(lang, "case.sortLabel")}
+              </label>
+              <select
+                id="case-queue-sort"
+                value={caseSort}
+                onChange={(e) => setCaseSort(e.target.value)}
+                className="h-9 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] px-2.5 text-xs font-medium text-[#111113] dark:text-[#F5F5F7] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7] cursor-pointer"
+              >
+                <option value="priority">{t(lang, "case.sort.priority")}</option>
+                <option value="risk">{t(lang, "case.sort.risk")}</option>
+                <option value="amount">{t(lang, "case.sort.amount")}</option>
+                <option value="duration">{t(lang, "case.sort.duration")}</option>
+                <option value="txCount">{t(lang, "case.sort.txCount")}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {["all", "unreviewed", "flagged", "cleared"].map((stKey) => {
+              const active = caseStatusFilter === stKey;
+              return (
+                <button
+                  key={stKey}
+                  type="button"
+                  onClick={() => setCaseStatusFilter(stKey)}
+                  aria-pressed={active}
+                  className={cx(
+                    "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all duration-150 cursor-pointer",
+                    active
+                      ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
+                      : "bg-white text-[#57534E] border-[#E7E5E4] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:bg-[#1A1A1F]"
+                  )}
+                >
+                  {t(lang, `case.statusFilter.${stKey}`)}
+                </button>
+              );
+            })}
+          </div>
+
+          {modalCases.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[#78716C] dark:text-[#8E8E93]">
+              {t(lang, "case.noMatchingCases")}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[55vh] overflow-y-auto pr-0.5">
+              {modalCases.map((c) => {
+                const isSelected = activeCase?.id === c.id;
+                const level = resolveRiskLevel(c.score, c.risk_level ?? c.level);
+                const TypeIcon = CASE_TYPE_MAP[c.type]?.Icon || GitCommitHorizontal;
+                const reviewStatus = reviews?.[c.id]?.status;
+                const showAtm = hasAtmChannel(c.channels);
+
                 return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setMobileTab(tab.key)}
+                  <Card
+                    key={c.id}
+                    onClick={() => {
+                      handleSelectCase(c.id);
+                      setAllCasesOpen(false);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelectCase(c.id);
+                        setAllCasesOpen(false);
+                      }
+                    }}
                     className={cx(
-                      "min-h-[40px] px-2 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer",
-                      idx > 0 && "border-l border-[#E7E5E4] dark:border-[#232329]",
-                      active
-                        ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
-                        : "text-[#57534E] hover:bg-[#F5F4F0] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                      "p-3.5 border-l-[3px] cursor-pointer transition-all duration-150",
+                      getRiskLeftBorder(level),
+                      isSelected
+                        ? "bg-[#FAF9F6] dark:bg-[#1B1B22] border-[#111113]/40 dark:border-[#E5484D]/60 ring-1 ring-inset ring-[#111113]/25 dark:ring-[#E5484D]/45"
+                        : "hover:bg-[#FAF9F6] hover:border-[#D6D3D1] dark:hover:bg-[#1A1A1F]/70 dark:hover:border-[#3A3A44]"
                     )}
                   >
-                    {tab.label}
-                  </button>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <TypeIcon
+                          className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span className="text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug break-words">
+                          {localizeCaseTitle(c, lang)}
+                        </span>
+                      </div>
+                      <LocalizedRiskBadge score={c.score} level={level} lang={lang} />
+                    </div>
+
+                    <div className="mt-1.5 font-mono text-xs text-[#57534E] dark:text-[#D1D1D6] truncate">
+                      {formatCasePath(c.accounts)}
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                      <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                        {formatAmount(c.total_in)} → {formatAmount(c.total_out)}
+                      </span>
+                      <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                        {c.n_tx} {t(lang, "case.opsUnit")}
+                      </span>
+                      <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                        {formatDurationLocalized(c.duration_min, lang)}
+                      </span>
+                      {showAtm && (
+                        <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
+                          {t(lang, "case.atmCashout")}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <LocalizedReviewChip status={reviewStatus} lang={lang} />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isSelected && (
+                          <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-[#111113] text-white dark:bg-[#E5484D]/20 dark:text-[#E5484D]">
+                            {t(lang, "case.activeBadge")}
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+                          {c.id}
+                        </span>
+                      </div>
+                    </div>
+                  </Card>
                 );
               })}
             </div>
-          </div>
-
-          {/* Mobile содержимое по подвкладкам */}
-          <div className="md:hidden space-y-4 pb-20">
-            {mobileTab === "graph" && renderGraphSection()}
-            {mobileTab === "analysis" && (
-              <Card className="overflow-hidden">
-                {renderScoreSection()}
-                {renderReasonsSection()}
-                <div className="border-t border-[#EAE6DF] dark:border-[#232329]">{renderReviewSection()}</div>
-                {renderExplainSection()}
-              </Card>
-            )}
-            {mobileTab === "participants" && (
-              <Card>{renderParticipantsSection({ borderTop: false })}</Card>
-            )}
-          </div>
-
-          {/* Mobile липкая нижняя панель с 2 кнопками ревью по 50% */}
-          <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 bg-white dark:bg-[#131316] border-t border-[#E7E5E4] dark:border-[#232329] p-2.5 grid grid-cols-2 gap-2">
-            <Button
-              variant={activeStatus === "flagged" ? "secondary" : "crimson"}
-              icon={Flag}
-              aria-pressed={activeStatus === "flagged"}
-              onClick={() => handleToggleStatus("flagged")}
-              className={cx(
-                "w-full min-h-[44px]",
-                activeStatus === "flagged" &&
-                  "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 ring-1 ring-[#E5484D]/35"
-              )}
-            >
-              {t(lang, "case.flagBtnShort")}
-            </Button>
-            <Button
-              variant="secondary"
-              icon={CheckCircle2}
-              aria-pressed={activeStatus === "cleared"}
-              onClick={() => handleToggleStatus("cleared")}
-              className={cx(
-                "w-full min-h-[44px]",
-                activeStatus === "cleared" &&
-                  "border-[#30A46C] text-emerald-700 bg-emerald-500/10 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 ring-1 ring-[#30A46C]/35"
-              )}
-            >
-              {t(lang, "case.clearBtnShort")}
-            </Button>
-          </div>
-
-          {/* Desktop & Tablet: граф на всю ширину сверху + сбалансированная 2-колоночная сетка деталей снизу */}
-          <div className="hidden md:flex flex-col gap-4 w-full">
-            <div className="w-full min-w-0">{renderGraphSection()}</div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-              <Card className="w-full overflow-hidden">
-                {renderScoreSection()}
-                {renderReasonsSection()}
-              </Card>
-
-              <Card className="w-full overflow-hidden">
-                {renderReviewSection()}
-                {renderExplainSection()}
-                {renderParticipantsSection()}
-              </Card>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

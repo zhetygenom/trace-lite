@@ -1,3 +1,11 @@
+import {
+  formatDurationLocalized,
+  localizeCaseTitle,
+  localizeReasonText,
+  riskLabel,
+  roleLabelLocalized,
+} from "./i18n";
+
 const DEMO_TIMEOUT_MS = 2500;
 const MAX_EGO_NODES_PER_RING = 20;
 const REVIEW_STORAGE_PREFIX = "trace:review:";
@@ -355,44 +363,112 @@ export async function fetchGraph({ datasetId, caseId, account, depth = 1, bundle
   return data;
 }
 
-function buildTemplateExplain({ caseId, account, bundle }) {
-  const baseUnknowns = [
-    "Назначение платежей и экономическое основание переводов отсутствуют в выгрузке.",
-    "Данные KYC, родственные или договорные связи между владельцами счетов системе неизвестны.",
-    "История операций счетов за пределами рассматриваемого периода не представлена.",
-    "Сведения об устройствах, IP-адресах и геопозиции сессий не входят в набор данных.",
-  ];
+function buildTemplateExplain({ caseId, account, bundle, lang = "ru" }) {
+  const isEn = lang === "en";
+  const isKz = lang === "kz";
+
+  const baseUnknowns = isEn
+    ? [
+        "Payment purpose and economic rationale behind these transfers are not present in the export.",
+        "KYC records and any family, personal, or contractual ties between account holders are unknown.",
+        "Account history outside the analyzed period is not included in the dataset.",
+        "Device fingerprints, IP addresses, and session geolocation are unavailable.",
+      ]
+    : isKz
+      ? [
+          "Төлемдердің мақсаты мен экономикалық негізі жүктелген файлда жоқ.",
+          "KYC деректері және шот иелері арасындағы туыстық немесе шарттық байланыстар жүйеге белгісіз.",
+          "Қарастырылып отырған кезеңнен тыс операциялар тарихы деректерде жоқ.",
+          "Құрылғылар, IP-мекенжайлар және сессия геопозициясы жинаққа кірмейді.",
+        ]
+      : [
+          "Назначение платежей и экономическое основание переводов отсутствуют в выгрузке.",
+          "Данные KYC, родственные или договорные связи между владельцами счетов системе неизвестны.",
+          "История операций счетов за пределами рассматриваемого периода не представлена.",
+          "Сведения об устройствах, IP-адресах и геопозиции сессий не входят в набор данных.",
+        ];
 
   if (caseId) {
     const c = (bundle?.cases || []).find((item) => item.id === caseId);
     if (c) {
-      const facts = [
-        `Зафиксировано ${c.n_tx} связанных операций на входящую сумму ${formatAmount(c.total_in)} и исходящую ${formatAmount(c.total_out)} (доля передачи ${formatPercent(c.retention_pct)}).`,
-        `Общая длительность эпизода составляет ${formatDuration(c.duration_min)}; задействовано ${c.accounts?.length || 0} счетов.`,
-        ...(c.top_reasons || []).slice(0, 3).map((r) => `${r.text} (+${r.points} баллов).`),
-      ];
+      const titleLoc = localizeCaseTitle(c, lang);
+      const durLoc = formatDurationLocalized(c.duration_min, lang);
+      const anonAccs = (c.accounts || []).map((_, i) => `A${i + 1}`).join(", ");
+      const facts = isEn
+        ? [
+            `Detected ${c.n_tx} linked transactions with ${formatAmount(c.total_in)} inflow and ${formatAmount(c.total_out)} outflow (${formatPercent(c.retention_pct)} pass-through).`,
+            `Total episode duration is ${durLoc}; ${c.accounts?.length || 0} anonymized accounts involved (${anonAccs}).`,
+            ...(c.top_reasons || []).slice(0, 3).map((r) => `${localizeReasonText(r, lang)} (+${r.points} pts).`),
+          ]
+        : isKz
+          ? [
+              `Кіріс сомасы ${formatAmount(c.total_in)} және шығыс сомасы ${formatAmount(c.total_out)} болатын ${c.n_tx} байланысты операция тіркелді (беру үлесі ${formatPercent(c.retention_pct)}).`,
+              `Эпизодтың жалпы ұзақтығы — ${durLoc}; ${c.accounts?.length || 0} шот қатысқан (${anonAccs}).`,
+              ...(c.top_reasons || []).slice(0, 3).map((r) => `${localizeReasonText(r, lang)} (+${r.points} ұп.).`),
+            ]
+          : [
+              `Зафиксировано ${c.n_tx} связанных операций на входящую сумму ${formatAmount(c.total_in)} и исходящую ${formatAmount(c.total_out)} (доля передачи ${formatPercent(c.retention_pct)}).`,
+              `Общая длительность эпизода составляет ${durLoc}; задействовано ${c.accounts?.length || 0} счетов (${anonAccs}).`,
+              ...(c.top_reasons || []).slice(0, 3).map((r) => `${r.text} (+${r.points} баллов).`),
+            ];
 
-      const sentFeatures = [
-        { key: "Тип схемы", value: c.title || c.type },
-        { key: "Число операций", value: String(c.n_tx) },
-        { key: "Входящая сумма", value: formatAmount(c.total_in) },
-        { key: "Исходящая сумма", value: formatAmount(c.total_out) },
-        { key: "Доля передачи", value: formatPercent(c.retention_pct) },
-        { key: "Длительность", value: formatDuration(c.duration_min) },
-        { key: "Участники (обезличено)", value: (c.accounts || []).map((_, i) => `A${i + 1}`).join(", ") },
-      ];
+      const sentFeatures = isEn
+        ? [
+            { key: "Pattern type", value: titleLoc },
+            { key: "Transactions", value: String(c.n_tx) },
+            { key: "Inflow", value: formatAmount(c.total_in) },
+            { key: "Outflow", value: formatAmount(c.total_out) },
+            { key: "Pass-through", value: formatPercent(c.retention_pct) },
+            { key: "Duration", value: durLoc },
+            { key: "Participants (anonymized)", value: anonAccs },
+          ]
+        : isKz
+          ? [
+              { key: "Схема түрі", value: titleLoc },
+              { key: "Операциялар саны", value: String(c.n_tx) },
+              { key: "Кіріс сомасы", value: formatAmount(c.total_in) },
+              { key: "Шығыс сомасы", value: formatAmount(c.total_out) },
+              { key: "Беру үлесі", value: formatPercent(c.retention_pct) },
+              { key: "Ұзақтығы", value: durLoc },
+              { key: "Қатысушылар (иесіздендірілген)", value: anonAccs },
+            ]
+          : [
+              { key: "Тип схемы", value: titleLoc },
+              { key: "Число операций", value: String(c.n_tx) },
+              { key: "Входящая сумма", value: formatAmount(c.total_in) },
+              { key: "Исходящая сумма", value: formatAmount(c.total_out) },
+              { key: "Доля передачи", value: formatPercent(c.retention_pct) },
+              { key: "Длительность", value: durLoc },
+              { key: "Участники (обезличено)", value: anonAccs },
+            ];
 
       return {
         source: "template",
         draft: {
-          summary: `Обнаружены признаки схемы «${c.title || c.type}» с оценкой риска ${c.score}/100. Требуется проверка аналитиком L1.`,
+          summary: isEn
+            ? `Indicators of pattern "${titleLoc}" detected with risk score ${c.score}/100. Priority L1 analyst review recommended.`
+            : isKz
+              ? `«${titleLoc}» схемасының белгілері анықталды (тәуекел бағасы ${c.score}/100). L1-аналитиктің басым тексеруі қажет.`
+              : `Обнаружены признаки схемы «${titleLoc}» с оценкой риска ${c.score}/100. Требуется проверка аналитиком L1.`,
           facts,
           unknowns: baseUnknowns,
-          next_steps: [
-            "Запросить у смежного подразделения данные KYC и историю контрагентов по ключевым узлам схемы.",
-            "Проверить назначение платежей и наличие возможных обращений от счетов-отправителей.",
-            "Сопоставить устройства, IP-адреса и каналы подтверждения операций за период эпизода.",
-          ],
+          next_steps: isEn
+            ? [
+                "Request KYC profiles and counterparty history for the collection/cash-out nodes.",
+                "Verify payment purpose and check for any client disputes from the originating payer account.",
+                "Cross-check devices, IP addresses, and confirmation channels for the episode window.",
+              ]
+            : isKz
+              ? [
+                  "Негізгі түйіндер (жинақтау/шығару нүктелері) бойынша KYC және контрагенттер тарихын сұрату.",
+                  "Төлем мақсатын және бастапқы жіберуші шоттардан шағымдар бар-жоғын тексеру.",
+                  "Эпизод кезеңіндегі құрылғыларды, IP-мекенжайларды және растау арналарын салыстыру.",
+                ]
+              : [
+                  "Запросить у смежного подразделения данные KYC и историю контрагентов по ключевым узлам схемы.",
+                  "Проверить назначение платежей и наличие возможных обращений от счетов-отправителей.",
+                  "Сопоставить устройства, IP-адреса и каналы подтверждения операций за период эпизода.",
+                ],
         },
         sent_features: sentFeatures,
       };
@@ -401,31 +477,67 @@ function buildTemplateExplain({ caseId, account, bundle }) {
 
   if (account) {
     const acc = (bundle?.accounts || []).find((item) => item.id === account);
+    const roleLoc = roleLabelLocalized(lang, acc?.ui_role);
+    const levelLoc = riskLabel(lang, acc?.risk_level);
     const facts = acc
-      ? [
-          `Оценка риска счёта: ${acc.risk_score}/100 (${riskLevelLabel(acc.risk_level)}), наблюдаемая роль: ${roleLabel(acc.ui_role)}.`,
-          `Входящие: ${acc.in_tx} оп. на ${formatAmount(acc.in_sum)}; исходящие: ${acc.out_tx} оп. на ${formatAmount(acc.out_sum)}.`,
-          ...(acc.reasons || []).slice(0, 2).map((r) => `${r.text} (+${r.points} баллов).`),
-        ]
-      : ["Операции по выбранному счёту требуют ручного сопоставления с контекстом."];
+      ? isEn
+        ? [
+            `Account risk score: ${acc.risk_score}/100 (${levelLoc}), observed role: ${roleLoc}.`,
+            `Inflows: ${acc.in_tx} tx totaling ${formatAmount(acc.in_sum)}; outflows: ${acc.out_tx} tx totaling ${formatAmount(acc.out_sum)}.`,
+            ...(acc.reasons || []).slice(0, 2).map((r) => `${localizeReasonText(r, lang)} (+${r.points} pts).`),
+          ]
+        : isKz
+          ? [
+              `Шоттың тәуекел бағасы: ${acc.risk_score}/100 (${levelLoc}), байқалған рөлі: ${roleLoc}.`,
+              `Кіріс: ${acc.in_tx} оп. (${formatAmount(acc.in_sum)}); шығыс: ${acc.out_tx} оп. (${formatAmount(acc.out_sum)}).`,
+              ...(acc.reasons || []).slice(0, 2).map((r) => `${localizeReasonText(r, lang)} (+${r.points} ұп.).`),
+            ]
+          : [
+              `Оценка риска счёта: ${acc.risk_score}/100 (${levelLoc}), наблюдаемая роль: ${roleLoc}.`,
+              `Входящие: ${acc.in_tx} оп. на ${formatAmount(acc.in_sum)}; исходящие: ${acc.out_tx} оп. на ${formatAmount(acc.out_sum)}.`,
+              ...(acc.reasons || []).slice(0, 2).map((r) => `${r.text} (+${r.points} баллов).`),
+            ]
+      : [
+          isEn
+            ? "Activity on the selected account requires manual context review."
+            : isKz
+              ? "Таңдалған шот бойынша операцияларды қолмен тексеру қажет."
+              : "Операции по выбранному счёту требуют ручного сопоставления с контекстом.",
+        ];
 
     return {
       source: "template",
       draft: {
-        summary: `Сформирован черновик обзора активности счёта (роль: ${roleLabel(acc?.ui_role)}). Признаки носят индикативный характер и требуют проверки.`,
+        summary: isEn
+          ? `Draft activity overview generated (role: ${roleLoc}). Indicators are advisory and require analyst verification.`
+          : isKz
+            ? `Шот белсенділігі бойынша шолу жобасы жасалды (рөлі: ${roleLoc}). Белгілер индикативті сипатта, аналитик тексеруі қажет.`
+            : `Сформирован черновик обзора активности счёта (роль: ${roleLoc}). Признаки носят индикативный характер и требуют проверки.`,
         facts,
         unknowns: baseUnknowns,
-        next_steps: [
-          "Изучить связанные переводы на графе счёта (1–2 шага) и оценить регулярность контрагентов.",
-          "Проверить профиль клиента (KYC) и сопоставить обороты с типичной активностью за прошлые периоды.",
-          "Уточнить назначение наиболее крупных операций и наличие подтверждающих документов.",
-        ],
+        next_steps: isEn
+          ? [
+              "Inspect linked transfers on the 1–2 hop account graph and check counterparty regularity.",
+              "Review client KYC profile and compare volume against historical baseline.",
+              "Verify the purpose and supporting documents for the largest transfers.",
+            ]
+          : isKz
+            ? [
+                "1–2 қадамдық шот графындағы байланысты аударымдарды және контрагенттердің тұрақтылығын тексеру.",
+                "Клиенттің KYC профилін қарап, айналымды бұрынғы кезеңдермен салыстыру.",
+                "Ең ірі операциялардың мақсаты мен растайтын құжаттарын нақтылау.",
+              ]
+            : [
+                "Изучить связанные переводы на графе счёта (1–2 шага) и оценить регулярность контрагентов.",
+                "Проверить профиль клиента (KYC) и сопоставить обороты с типичной активностью за прошлые периоды.",
+                "Уточнить назначение наиболее крупных операций и наличие подтверждающих документов.",
+              ],
       },
       sent_features: [
-        { key: "Счёт (обезличено)", value: "A1" },
-        { key: "Роль", value: roleLabel(acc?.ui_role) },
-        { key: "Риск", value: `${acc?.risk_score ?? 0}/100` },
-        { key: "Входящие / исходящие", value: `${acc?.in_tx ?? 0} / ${acc?.out_tx ?? 0}` },
+        { key: isEn ? "Account (anonymized)" : isKz ? "Шот (иесіздендірілген)" : "Счёт (обезличено)", value: "A1" },
+        { key: isEn ? "Role" : isKz ? "Рөлі" : "Роль", value: roleLoc },
+        { key: isEn ? "Risk" : isKz ? "Тәуекел" : "Риск", value: `${acc?.risk_score ?? 0}/100` },
+        { key: isEn ? "In / Out" : isKz ? "Кір / Шығ" : "Входящие / исходящие", value: `${acc?.in_tx ?? 0} / ${acc?.out_tx ?? 0}` },
       ],
     };
   }
@@ -433,13 +545,24 @@ function buildTemplateExplain({ caseId, account, bundle }) {
   return {
     source: "template",
     draft: {
-      summary: "Сформирован базовый черновик справки для аналитика L1. Требуется дополнительная проверка контекста.",
-      facts: ["Подробные признаки объекта доступны в карточке дела и таблице операций."],
-      unknowns: baseUnknowns,
-      next_steps: [
-        "Проверить детали операций и роли участников в схеме.",
-        "Запросить дополнительные данные KYC и историю за смежные периоды.",
+      summary: isEn
+        ? "Base L1 analyst draft generated. Additional context review is required."
+        : isKz
+          ? "L1-аналитик үшін базалық жоба жасалды. Қосымша контекст тексеруі қажет."
+          : "Сформирован базовый черновик справки для аналитика L1. Требуется дополнительная проверка контекста.",
+      facts: [
+        isEn
+          ? "Detailed indicators are available in the case card and transactions table."
+          : isKz
+            ? "Толық белгілер іс карточкасында және операциялар кестесінде қолжетімді."
+            : "Подробные признаки объекта доступны в карточке дела и таблице операций.",
       ],
+      unknowns: baseUnknowns,
+      next_steps: isEn
+        ? ["Review transaction details and participant roles.", "Request KYC data and extended account history."]
+        : isKz
+          ? ["Операция мәліметтері мен қатысушылар рөлдерін тексеру.", "KYC деректері мен кеңейтілген тарихты сұрату."]
+          : ["Проверить детали операций и роли участников в схеме.", "Запросить дополнительные данные KYC и историю за смежные периоды."],
     },
     sent_features: [],
   };
@@ -447,17 +570,18 @@ function buildTemplateExplain({ caseId, account, bundle }) {
 
 /**
  * Получает черновик справки (POST /api/explain в API-режиме,
- * в офлайн-режиме — bundle.drafts[caseId] или шаблонный черновик).
+ * в офлайн-режиме — bundle.drafts[caseId] для RU или локализованный шаблонный черновик).
  */
 export async function fetchExplain({ datasetId, caseId, account, bundle, lang = "ru" } = {}) {
   const dsId = datasetId ?? bundle?.dataset_id ?? "";
   const isOffline = bundle?.mode === "offline";
 
-  const localDraft = () => {
-    const drafts = lang === "ru" ? bundle?.drafts : bundle?.translations?.[lang];
-    return drafts?.[caseId] ?? buildTemplateExplain({ caseId, account, bundle });
-  };
-  if (isOffline) return localDraft();
+  if (isOffline) {
+    if (lang === "ru" && caseId && bundle?.drafts?.[caseId]) {
+      return bundle.drafts[caseId];
+    }
+    return buildTemplateExplain({ caseId, account, bundle, lang });
+  }
 
   const body = caseId
     ? { dataset_id: dsId, case_id: caseId, lang }
@@ -474,7 +598,10 @@ export async function fetchExplain({ datasetId, caseId, account, bundle, lang = 
       body: JSON.stringify(body),
     });
   } catch {
-    return localDraft();
+    if (lang === "ru" && caseId && bundle?.drafts?.[caseId]) {
+      return bundle.drafts[caseId];
+    }
+    return buildTemplateExplain({ caseId, account, bundle, lang });
   }
 
   if (res.status >= 500 || (res.status === 404 && bundle)) return localDraft();

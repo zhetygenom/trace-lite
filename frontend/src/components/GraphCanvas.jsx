@@ -14,10 +14,9 @@ import { Button, Card, SkeletonBlock } from "./ui";
 import {
   formatAmount,
   formatDateShort,
-  formatDuration,
   formatPercent,
 } from "../lib/data";
-import { riskLabel, signalText, t } from "../lib/i18n";
+import { formatDurationLocalized, localizeReasonText, localizeStepCaption, riskLabel, t } from "../lib/i18n";
 
 const RISK_BADGE_STYLES = {
   low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
@@ -166,7 +165,7 @@ function intersectNodeBorder(nodePos, dirX, dirY, isAccount, nodeW, nodeH, pad) 
   };
 }
 
-function buildEdgeLabel(edge, lang) {
+function buildEdgeLabel(edge, lang = "ru") {
   const hasStep = edge.step !== null && edge.step !== undefined;
   let line1 = formatAmount(edge.amount);
   if (hasStep) {
@@ -181,7 +180,7 @@ function buildEdgeLabel(edge, lang) {
   } else {
     const parts = [];
     if (edge.delta_min !== null && edge.delta_min !== undefined) {
-      parts.push(formatDuration(edge.delta_min, lang));
+      parts.push(formatDurationLocalized(edge.delta_min, lang));
     }
     if (edge.pass_pct !== null && edge.pass_pct !== undefined) {
       parts.push(formatPercent(edge.pass_pct));
@@ -611,6 +610,7 @@ export function GraphCanvas({
     isStepMode,
     activeStepObj,
     currentStep,
+    lang,
   ]);
 
   // Перетаскивание полотна (pan)
@@ -1286,7 +1286,7 @@ export function GraphCanvas({
                       onClick={() => goToStep(stepNum)}
                       aria-label={`Перейти к шагу ${stepNum}`}
                       aria-current={isCurrent ? "step" : undefined}
-                      title={stepItem?.caption || `Шаг ${stepNum}`}
+                      title={localizeStepCaption(stepItem?.caption, lang) || `${stepNum}`}
                       className={cx(
                         "relative inline-flex items-center justify-center rounded-full font-semibold tabular-nums transition-all duration-150 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5484D]",
                         isCurrent
@@ -1410,7 +1410,7 @@ export function GraphCanvas({
                         className="flex items-start justify-between gap-2 text-xs"
                       >
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                          {signalText(reason, lang) || reason?.code}
+                          {localizeReasonText(reason, lang) || reason?.code || "—"}
                         </span>
                         <span className={cx("font-semibold tabular-nums shrink-0", ptsClass)}>
                           {formatPoints(pts)}
@@ -1437,7 +1437,7 @@ export function GraphCanvas({
           ) : (
             activeStepObj?.caption && (
               <p className="text-xs sm:text-sm text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-                {activeStepObj.caption}
+                {localizeStepCaption(activeStepObj.caption, lang)}
               </p>
             )
           )}
@@ -1492,10 +1492,6 @@ export function GraphCanvas({
             <span>{t(lang, "graph.legendDir")}</span>
           </span>
         </div>
-
-        <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
-          {t(lang, "graph.legendDisclaimer")}
-        </p>
       </div>
     </Card>
   );

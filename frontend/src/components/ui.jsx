@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { riskLevelLabel, roleLabel } from "../lib/data";
+import { t } from "../lib/i18n";
 
 const REQUIRED_CSV_COLUMNS = [
   "transaction_id",
@@ -315,6 +316,7 @@ export function DataTable({
   defaultPageSize = 25,
   onRowClick,
   emptyText = "Нет данных",
+  lang = "ru",
 }) {
   const [pagination, setPagination] = useState(() => ({
     page: 1,
@@ -439,14 +441,18 @@ export function DataTable({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] dark:border-[#232329] px-4 py-2.5 text-xs text-[#57534E] dark:text-[#8E8E93] bg-white dark:bg-[#131316]">
         <div className="tabular-nums">
           {totalRows === 0
-            ? "0 из 0"
-            : `${formatInt(startIdx + 1)}–${formatInt(endIdx)} из ${formatInt(totalRows)}`}
+            ? t(lang, "table.zero")
+            : t(lang, "table.range", {
+                start: formatInt(startIdx + 1),
+                end: formatInt(endIdx),
+                total: formatInt(totalRows),
+              })}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {pageSizeOptions.length > 1 && (
             <div className="inline-flex items-center gap-1.5">
-              <span className="text-[#57534E] dark:text-[#8E8E93]">Строк:</span>
+              <span className="text-[#57534E] dark:text-[#8E8E93]">{t(lang, "table.rows")}</span>
               <div className="inline-flex rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden">
                 {pageSizeOptions.map((opt) => {
                   const active = opt === pageSize;
@@ -500,7 +506,7 @@ export function DataTable({
 }
 
 // 9. Dropzone
-export function Dropzone({ lang = "ru", onFileSelect, onLoadDemo, disabled = false, loading = false }) {
+export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading = false, lang = "ru" }) {
   const inputRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -565,11 +571,11 @@ export function Dropzone({ lang = "ru", onFileSelect, onLoadDemo, disabled = fal
       />
 
       <h3 className="mt-3 font-editorial text-lg font-semibold text-[#111113] dark:text-[#F5F5F7]">
-        {t(lang, loading ? "upload.analyzing" : "upload.drop")}
+        {loading ? t(lang, "dropzone.loading") : t(lang, "dropzone.title")}
       </h3>
 
       <p className="mt-1.5 text-xs text-[#57534E] dark:text-[#8E8E93]">
-        {t(lang, "upload.columns")}
+        {t(lang, "dropzone.requiredCols")}
       </p>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 max-w-2xl mx-auto">
@@ -590,7 +596,7 @@ export function Dropzone({ lang = "ru", onFileSelect, onLoadDemo, disabled = fal
           disabled={!isInteractive}
           onClick={() => inputRef.current?.click()}
         >
-          {t(lang, loading ? "upload.analyzing" : "upload.pick")}
+          {loading ? t(lang, "dropzone.uploading") : t(lang, "dropzone.chooseFile")}
         </Button>
 
         {onLoadDemo && (
@@ -600,13 +606,13 @@ export function Dropzone({ lang = "ru", onFileSelect, onLoadDemo, disabled = fal
             disabled={loading}
             onClick={onLoadDemo}
           >
-            {t(lang, "upload.openDemo")}
+            {t(lang, "dropzone.openDemo")}
           </Button>
         )}
       </div>
 
       <p className="mt-3 text-xs text-[#57534E] dark:text-[#8E8E93]">
-        {t(lang, "upload.limit")}
+        {t(lang, "dropzone.limits")}
       </p>
     </div>
   );
@@ -878,7 +884,7 @@ export function AnimatedCircularProgress({
 // 14. RiskRuler
 const RULER_TICKS = 40;
 
-export function RiskRuler({ lang = "ru", score = 0, threshold = 70 }) {
+export function RiskRuler({ score = 0, threshold = 70, lang = "ru" }) {
   const clampedScore = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
   const clampedThreshold = Math.min(100, Math.max(0, Math.round(Number(threshold) || 70)));
 
@@ -923,7 +929,7 @@ export function RiskRuler({ lang = "ru", score = 0, threshold = 70 }) {
           )}
           style={{ left: `${scoreLabelLeft}%` }}
         >
-          {t(lang, "tx.col.risk")} {clampedScore}
+          {t(lang, "ruler.risk", { score: clampedScore })}
         </span>
       </div>
 
@@ -978,7 +984,7 @@ export function RiskRuler({ lang = "ru", score = 0, threshold = 70 }) {
           className="absolute top-0 -translate-x-1/2 font-medium text-amber-700 dark:text-[#F5A623] whitespace-nowrap"
           style={{ left: `${thresholdLabelLeft}%` }}
         >
-          {t(lang, "risk.threshold")} {clampedThreshold}
+          {t(lang, "ruler.threshold", { threshold: clampedThreshold })}
         </span>
         <span>100</span>
       </div>
@@ -1032,6 +1038,7 @@ export function KazakhstanTravelMap({
   durationMin,
   amount,
   txId,
+  lang = "ru",
 }) {
   const fromMatch = findKzCity(fromCity);
   const toMatch = findKzCity(toCity);
@@ -1066,11 +1073,11 @@ export function KazakhstanTravelMap({
 
   let travelSummary = "";
   if (hasDistance && hasDuration) {
-    travelSummary = `~${formatInt(distanceKm)} км за ${formatInt(durationMin)} мин`;
+    travelSummary = t(lang, "map.kmInMin", { km: formatInt(distanceKm), min: formatInt(durationMin) });
   } else if (hasDistance) {
-    travelSummary = `~${formatInt(distanceKm)} км`;
+    travelSummary = t(lang, "map.kmOnly", { km: formatInt(distanceKm) });
   } else if (hasDuration) {
-    travelSummary = `${formatInt(durationMin)} мин`;
+    travelSummary = t(lang, "map.minOnly", { min: formatInt(durationMin) });
   }
 
   let formattedAmount = null;
