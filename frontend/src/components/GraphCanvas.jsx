@@ -10,14 +10,20 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { Button, Card, RiskBadge, SkeletonBlock } from "./ui";
+import { Button, Card, SkeletonBlock } from "./ui";
 import {
   formatAmount,
   formatDateShort,
   formatDuration,
   formatPercent,
-  riskLevelLabel,
 } from "../lib/data";
+import { riskLabel, t } from "../lib/i18n";
+
+const RISK_BADGE_STYLES = {
+  low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
+  medium: "text-amber-700 dark:text-[#F5A623] bg-amber-500/10 ring-amber-500/30",
+  high: "text-[#E5484D] bg-[#E5484D]/10 ring-[#E5484D]/30",
+};
 
 const TRANSPOSED_MOBILE_LAYOUTS = new Set([
   "chain",
@@ -216,6 +222,7 @@ export function GraphCanvas({
   onEdgeClick,
   selectedNodeId = null,
   txById = null,
+  lang = "ru",
 }) {
   const markerPrefix = useId().replace(/:/g, "");
   const isMobile = useIsMobile();
@@ -619,7 +626,7 @@ export function GraphCanvas({
     }
   };
 
-  const resolvedTitle = title || "Граф связей";
+  const resolvedTitle = title || t(lang, "graph.defaultTitle");
   const activeDepth = depth === 2 ? 2 : 1;
   const hiddenNodes = Number(graph?.hidden_nodes) || 0;
   const isEmpty = !loading && (!graph || !Array.isArray(graph.nodes) || graph.nodes.length === 0);
@@ -669,7 +676,7 @@ export function GraphCanvas({
           </h3>
           {hiddenNodes > 0 && (
             <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap bg-[#F5F4F0] text-[#57534E] ring-1 ring-inset ring-[#E7E5E4] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:ring-[#232329]">
-              +{hiddenNodes} скрыто
+              {t(lang, "graph.hidden", { count: hiddenNodes })}
             </span>
           )}
         </div>
@@ -679,34 +686,34 @@ export function GraphCanvas({
           {hasSteps && (
             <div
               role="group"
-              aria-label="Режим отображения графа"
-              className="inline-flex rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden"
+              aria-label={t(lang, "graph.modeAria")}
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F4F0] dark:bg-[#131316] border border-[#E7E5E4] dark:border-[#232329]"
             >
               <button
                 type="button"
                 onClick={() => setMode("schema")}
                 aria-pressed={!isStepMode}
                 className={cx(
-                  "min-h-[36px] sm:min-h-[30px] px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap",
+                  "min-h-[34px] sm:min-h-[28px] px-2.5 rounded-md text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
                   !isStepMode
-                    ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
-                    : "bg-white text-[#57534E] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                    ? "bg-[#1A1918] text-white dark:bg-[#27272A] dark:border dark:border-[#52525B] dark:text-[#F5F5F7]"
+                    : "border border-transparent text-[#635F59] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#E4E4E7]"
                 )}
               >
-                Схема
+                {t(lang, "graph.modeSchema")}
               </button>
               <button
                 type="button"
                 onClick={() => setMode("steps")}
                 aria-pressed={isStepMode}
                 className={cx(
-                  "min-h-[36px] sm:min-h-[30px] px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap border-l border-[#E7E5E4] dark:border-[#232329]",
+                  "min-h-[34px] sm:min-h-[28px] px-2.5 rounded-md text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
                   isStepMode
-                    ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
-                    : "bg-white text-[#57534E] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                    ? "bg-[#1A1918] text-white dark:bg-[#27272A] dark:border dark:border-[#52525B] dark:text-[#F5F5F7]"
+                    : "border border-transparent text-[#635F59] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#E4E4E7]"
                 )}
               >
-                По шагам
+                {t(lang, "graph.modeSteps")}
               </button>
             </div>
           )}
@@ -715,8 +722,8 @@ export function GraphCanvas({
           {isAccountGraph && (
             <div
               role="group"
-              aria-label="Глубина связей счёта"
-              className="inline-flex rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden"
+              aria-label={t(lang, "graph.depthAria")}
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F4F0] dark:bg-[#131316] border border-[#E7E5E4] dark:border-[#232329]"
             >
               {[1, 2].map((d) => {
                 const active = activeDepth === d;
@@ -727,14 +734,13 @@ export function GraphCanvas({
                     onClick={() => onDepthChange?.(d)}
                     aria-pressed={active}
                     className={cx(
-                      "min-h-[36px] sm:min-h-[30px] px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap",
-                      d === 2 && "border-l border-[#E7E5E4] dark:border-[#232329]",
+                      "min-h-[34px] sm:min-h-[28px] px-2.5 rounded-md text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
                       active
-                        ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
-                        : "bg-white text-[#57534E] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
+                        ? "bg-[#1A1918] text-white dark:bg-[#27272A] dark:border dark:border-[#52525B] dark:text-[#F5F5F7]"
+                        : "border border-transparent text-[#635F59] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#E4E4E7]"
                     )}
                   >
-                    {d === 1 ? "1 шаг" : "2 шага"}
+                    {d === 1 ? t(lang, "graph.depth1") : t(lang, "graph.depth2")}
                   </button>
                 );
               })}
@@ -747,9 +753,9 @@ export function GraphCanvas({
               type="button"
               onClick={handleZoomIn}
               disabled={zoom.scale >= MAX_ZOOM}
-              title="Приблизить"
-              aria-label="Приблизить"
-              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] disabled:opacity-40 dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-colors duration-150 cursor-pointer"
+              title={t(lang, "graph.zoomIn")}
+              aria-label={t(lang, "graph.zoomIn")}
+              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] disabled:opacity-40 dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-all duration-150 active:scale-[0.96] cursor-pointer"
             >
               <ZoomIn className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -757,18 +763,18 @@ export function GraphCanvas({
               type="button"
               onClick={handleZoomOut}
               disabled={zoom.scale <= MIN_ZOOM}
-              title="Отдалить"
-              aria-label="Отдалить"
-              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center border-l border-[#E7E5E4] dark:border-[#232329] bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] disabled:opacity-40 dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-colors duration-150 cursor-pointer"
+              title={t(lang, "graph.zoomOut")}
+              aria-label={t(lang, "graph.zoomOut")}
+              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center border-l border-[#E7E5E4] dark:border-[#232329] bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] disabled:opacity-40 dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-all duration-150 active:scale-[0.96] cursor-pointer"
             >
               <ZoomOut className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={handleZoomReset}
-              title="Сбросить масштаб"
-              aria-label="Сбросить масштаб"
-              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center border-l border-[#E7E5E4] dark:border-[#232329] bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-colors duration-150 cursor-pointer"
+              title={t(lang, "graph.zoomReset")}
+              aria-label={t(lang, "graph.zoomReset")}
+              className="min-h-[36px] min-w-[36px] sm:min-h-[30px] sm:min-w-[30px] inline-flex items-center justify-center border-l border-[#E7E5E4] dark:border-[#232329] bg-white text-[#57534E] hover:bg-[#F5F4F0] hover:text-[#111113] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F] dark:hover:text-[#F5F5F7] transition-all duration-150 active:scale-[0.96] cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -789,7 +795,7 @@ export function GraphCanvas({
           </div>
         ) : isEmpty ? (
           <div className="flex items-center justify-center h-[320px] sm:h-[420px] px-4 text-sm text-[#57534E] dark:text-[#8E8E93]">
-            Нет данных для построения графа
+            {t(lang, "graph.empty")}
           </div>
         ) : (
           <svg
@@ -889,7 +895,7 @@ export function GraphCanvas({
                       style={!isStepMode ? { animationDelay: `${Math.min(edgeIdx, 8) * 55 + 80}ms` } : undefined}
                     />
 
-                    {/* Подпись на компактной подложке */}
+                    {/* Подпись на компактной подложке (повышенная контрастность) */}
                     <g transform={`translate(${labelX}, ${labelY})`}>
                       <rect
                         x={-pillW / 2}
@@ -899,10 +905,10 @@ export function GraphCanvas({
                         rx={4}
                         strokeWidth={isCurrentStep ? 1.5 : 1}
                         className={cx(
-                          "fill-white dark:fill-[#131316]",
+                          "fill-white dark:fill-[#18181B]",
                           isCurrentStep
                             ? "stroke-[#E5484D]"
-                            : "stroke-[#E7E5E4] dark:stroke-[#232329]"
+                            : "stroke-[#D6D3D1] dark:stroke-[#3F3F46]"
                         )}
                       />
                       <text
@@ -915,7 +921,7 @@ export function GraphCanvas({
                           "tabular-nums",
                           isCurrentStep
                             ? "fill-[#E5484D]"
-                            : "fill-[#111113] dark:fill-[#F5F5F7]"
+                            : "fill-[#1A1918] dark:fill-[#E4E4E7]"
                         )}
                       >
                         {line1}
@@ -926,7 +932,7 @@ export function GraphCanvas({
                           y={9}
                           textAnchor="middle"
                           fontSize={8.5}
-                          className="tabular-nums fill-[#57534E] dark:fill-[#8E8E93]"
+                          className="tabular-nums fill-[#57534E] dark:fill-[#D4D4D8]"
                         >
                           {line2}
                         </text>
@@ -948,7 +954,7 @@ export function GraphCanvas({
                 const isDimmed =
                   isStepMode && reachedNodeIds && !reachedNodeIds.has(node.id);
                 const scoreInt = Math.round(Number(node.risk_score) || 0);
-                const scoreLine = `${scoreInt} · ${riskLevelLabel(riskLevel)}`;
+                const scoreLine = `${scoreInt} · ${riskLabel(lang, riskLevel)}`;
                 const RoleIcon = roleStyle.Icon;
 
                 const handleNodeSelect = (e) => {
@@ -1166,23 +1172,23 @@ export function GraphCanvas({
                 type="button"
                 onClick={() => goToStep(currentStep - 1)}
                 disabled={currentStep <= 1}
-                className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] text-xs font-medium text-[#111113] dark:text-[#F5F5F7] hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] disabled:opacity-40 transition-colors duration-150 cursor-pointer"
+                className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] text-xs font-medium text-[#111113] dark:text-[#F5F5F7] hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] disabled:opacity-40 transition-all duration-150 active:scale-[0.98] cursor-pointer"
               >
                 <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Назад</span>
+                <span>{t(lang, "graph.back")}</span>
               </button>
 
               <span className="px-2 text-xs font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7]">
-                Шаг {currentStep} из {steps.length}
+                {t(lang, "graph.stepOf", { current: currentStep, total: steps.length })}
               </span>
 
               <button
                 type="button"
                 onClick={() => goToStep(currentStep + 1)}
                 disabled={currentStep >= steps.length}
-                className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] text-xs font-medium text-[#111113] dark:text-[#F5F5F7] hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] disabled:opacity-40 transition-colors duration-150 cursor-pointer"
+                className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] text-xs font-medium text-[#111113] dark:text-[#F5F5F7] hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] disabled:opacity-40 transition-all duration-150 active:scale-[0.98] cursor-pointer"
               >
-                <span>Вперёд</span>
+                <span>{t(lang, "graph.next")}</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
@@ -1190,9 +1196,9 @@ export function GraphCanvas({
             <button
               type="button"
               onClick={() => setMode("schema")}
-              className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center rounded-lg text-xs font-medium text-[#E5484D] hover:bg-[#E5484D]/10 transition-colors duration-150 cursor-pointer"
+              className="min-h-[34px] sm:min-h-[30px] px-2.5 inline-flex items-center rounded-lg text-xs font-medium text-[#E5484D] hover:bg-[#E5484D]/10 transition-all duration-150 active:scale-[0.98] cursor-pointer"
             >
-              Показать всё
+              {t(lang, "graph.showAll")}
             </button>
           </div>
 
@@ -1268,10 +1274,18 @@ export function GraphCanvas({
                       {formatDateShort(stepCardData.ts)}
                     </span>
                   )}
-                  <RiskBadge
-                    score={stepCardData.riskScore}
-                    level={stepCardData.riskLevel}
-                  />
+                  <span
+                    className={cx(
+                      "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset tabular-nums whitespace-nowrap",
+                      RISK_BADGE_STYLES[stepCardData.riskLevel] || RISK_BADGE_STYLES.low
+                    )}
+                  >
+                    {stepCardData.riskScore !== null &&
+                    stepCardData.riskScore !== undefined &&
+                    Number.isFinite(Number(stepCardData.riskScore))
+                      ? `${Math.round(Number(stepCardData.riskScore))} · ${riskLabel(lang, stepCardData.riskLevel)}`
+                      : riskLabel(lang, stepCardData.riskLevel)}
+                  </span>
                 </div>
 
                 <span className="text-sm font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7]">
@@ -1356,7 +1370,7 @@ export function GraphCanvas({
                     size="sm"
                     onClick={() => onEdgeClick(activeEdge)}
                   >
-                    Детали операции
+                    {t(lang, "graph.txDetails")}
                   </Button>
                 </div>
               )}
@@ -1379,7 +1393,7 @@ export function GraphCanvas({
               aria-hidden="true"
               className="inline-block w-3.5 h-3.5 rounded-[3px] border border-dashed border-[#A8A29E] dark:border-[#3A3A44] bg-white dark:bg-[#131316] shrink-0"
             />
-            <span>Возможный плательщик / вероятная жертва</span>
+            <span>{t(lang, "graph.legendVictim")}</span>
           </span>
 
           <span className="inline-flex items-center gap-1.5">
@@ -1387,7 +1401,7 @@ export function GraphCanvas({
               aria-hidden="true"
               className="inline-block w-3.5 h-3.5 rounded-[3px] border border-[#F5A623] bg-amber-500/10 shrink-0"
             />
-            <span>Транзитный посредник</span>
+            <span>{t(lang, "graph.legendTransit")}</span>
           </span>
 
           <span className="inline-flex items-center gap-1.5">
@@ -1395,7 +1409,7 @@ export function GraphCanvas({
               aria-hidden="true"
               className="inline-block w-3.5 h-3.5 rounded-[3px] border-2 border-[#E5484D] bg-[#E5484D]/10 shrink-0"
             />
-            <span>Точка сбора / вывода — приоритет проверки</span>
+            <span>{t(lang, "graph.legendSink")}</span>
           </span>
 
           <span className="inline-flex items-center gap-1.5">
@@ -1403,7 +1417,7 @@ export function GraphCanvas({
               aria-hidden="true"
               className="inline-block w-3.5 h-3.5 rounded-[3px] border border-[#E7E5E4] dark:border-[#232329] bg-white dark:bg-[#131316] shrink-0"
             />
-            <span>Другие счета</span>
+            <span>{t(lang, "graph.legendOther")}</span>
           </span>
 
           <span className="inline-flex items-center gap-1.5">
@@ -1412,16 +1426,16 @@ export function GraphCanvas({
               <span className="inline-block w-3 h-0.5 bg-[#F5A623] rounded-full" />
               <span className="inline-block w-3 h-0.5 bg-[#A8A29E] rounded-full" />
             </span>
-            <span>Риск операции: высокий / средний / низкий</span>
+            <span>{t(lang, "graph.legendRisk")}</span>
           </span>
 
           <span className="inline-flex items-center gap-1 text-[#57534E] dark:text-[#8E8E93]">
-            <span>→ направление денег</span>
+            <span>{t(lang, "graph.legendDir")}</span>
           </span>
         </div>
 
         <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
-          Роль — позиция в схеме, а не вывод о виновности
+          {t(lang, "graph.legendDisclaimer")}
         </p>
       </div>
     </Card>

@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowRightLeft,
+  Banknote,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Diamond,
-  FileText,
   Flag,
   GitCommitHorizontal,
   HelpCircle,
@@ -16,6 +18,8 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
+  User,
   X,
 } from "lucide-react";
 import {
@@ -23,41 +27,266 @@ import {
   Alert,
   Button,
   Card,
-  ReviewChip,
-  RiskBadge,
   RiskRuler,
-  RoleChip,
   ShortHistoryBadge,
   SkeletonBlock,
 } from "./ui";
 import { GraphCanvas } from "./GraphCanvas";
 import { fetchExplain, fetchGraph, formatAmount, formatDuration } from "../lib/data";
+import { reviewStatusLabel, riskLabel, roleLabelLocalized, t } from "../lib/i18n";
 
 const CASE_TYPES = [
-  { key: "diamond", label: "Ромб", Icon: Diamond },
-  { key: "collector", label: "Сборщик", Icon: Merge },
-  { key: "chain", label: "Цепочка", Icon: GitCommitHorizontal },
-  { key: "cycle", label: "Цикл", Icon: RefreshCw },
-  { key: "night_burst", label: "Ночная серия", Icon: MoonStar },
-  { key: "structuring", label: "Дробление", Icon: Layers },
+  { key: "diamond", Icon: Diamond },
+  { key: "collector", Icon: Merge },
+  { key: "chain", Icon: GitCommitHorizontal },
+  { key: "cycle", Icon: RefreshCw },
+  { key: "night_burst", Icon: MoonStar },
+  { key: "structuring", Icon: Layers },
 ];
 
-const CASE_TYPE_MAP = Object.fromEntries(CASE_TYPES.map((t) => [t.key, t]));
+const CASE_TYPE_MAP = Object.fromEntries(CASE_TYPES.map((item) => [item.key, item]));
 
-const PATTERN_MECHANICS = {
-  diamond:
-    "Средства расщепляются на несколько промежуточных счетов и почти одновременно собираются обратно на одном узле. Одиночные пороговые правила такое дробление пропускают — паттерн виден только на графе.",
-  collector:
-    "На один счёт поступают переводы от множества разных отправителей с последующим быстрым выводом основной доли. Система отдельно помечает вероятных плательщиков, чтобы не путать их со сборщиком.",
-  chain:
-    "Последовательная передача средств через цепочку транзитных счетов с уменьшением суммы на 2–6% на каждом шаге — характерный след комиссии посредников.",
-  cycle:
-    "Замкнутый круговой возврат средств к исходному счёту. Часто проходит через давно открытые счета, поэтому эвристика «новый счёт» его не видит.",
-  night_burst:
-    "Серия исходящих переводов в ночное окно на разных получателей за короткий интервал — проверяется вместе с другими поведенческими сигналами.",
-  structuring:
-    "Несколько переводов суммами чуть ниже круглых порогов (например, 49 000–49 900 ₸) за короткое время между связанными счетами.",
+const RISK_BADGE_STYLES = {
+  low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
+  medium: "text-amber-700 dark:text-[#F5A623] bg-amber-500/10 ring-amber-500/30",
+  high: "text-[#E5484D] bg-[#E5484D]/10 ring-[#E5484D]/30",
 };
+
+const ROLE_CONFIG = {
+  victim: {
+    className:
+      "border border-dashed border-[#A8A29E] bg-[#FAF9F6] text-[#57534E] dark:border-[#3A3A44] dark:bg-[#1A1A1F] dark:text-[#D1D1D6]",
+    Icon: User,
+  },
+  transit: {
+    className:
+      "border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-[#F5A623]",
+    Icon: ArrowRightLeft,
+  },
+  sink: {
+    className: "border border-[#E5484D]/40 bg-[#E5484D]/10 text-[#E5484D]",
+    Icon: Banknote,
+  },
+  neutral: {
+    className:
+      "border border-[#E7E5E4] bg-[#F5F4F0] text-[#57534E] dark:border-[#232329] dark:bg-[#1A1A1F] dark:text-[#8E8E93]",
+    Icon: null,
+  },
+};
+
+function LocalizedRiskBadge({ score, level, lang }) {
+  const resolvedLevel = resolveRiskLevel(score, level);
+  const hasScore = score !== undefined && score !== null && Number.isFinite(Number(score));
+  const label = riskLabel(lang, resolvedLevel);
+  const text = hasScore ? `${Math.round(Number(score))} · ${label}` : label;
+
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset tabular-nums whitespace-nowrap shrink-0",
+        RISK_BADGE_STYLES[resolvedLevel] || RISK_BADGE_STYLES.low
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+function LocalizedRoleChip({ role = "neutral", lang }) {
+  const normalized = role in ROLE_CONFIG ? role : "neutral";
+  const { className, Icon } = ROLE_CONFIG[normalized];
+  const label = roleLabelLocalized(lang, normalized);
+
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
+        className
+      )}
+    >
+      {Icon && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function LocalizedReviewChip({ status, lang }) {
+  const label = reviewStatusLabel(lang, status);
+  if (status === "flagged") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap text-amber-700 dark:text-[#F5A623] bg-amber-500/10 ring-amber-500/30">
+        <Flag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    );
+  }
+  if (status === "cleared") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap text-[#57534E] bg-[#F5F4F0] ring-[#E7E5E4] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:ring-[#232329]">
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function formatShortCaseTitle(title) {
+  if (!title || typeof title !== "string") return "";
+  let next = title.trim();
+  next = next.replace(/^Ромб-распределение\b/i, "Ромб-схема");
+  const collectorMatch = next.match(/^(Сборщик\s*·\s*)(\d+)\s+входящих.*$/i);
+  if (collectorMatch) {
+    const n = Number(collectorMatch[2]);
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    const word =
+      mod10 === 1 && mod100 !== 11
+        ? "вход"
+        : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+          ? "входа"
+          : "входов";
+    next = `${collectorMatch[1]}${n} ${word}`;
+  }
+  return next;
+}
+
+function buildDeterministicFollowUp(questionKey, activeCase, participants, lang) {
+  if (!activeCase) return "";
+  const sinks = participants.filter((p) => p.ui_role === "sink");
+  const transits = participants.filter((p) => p.ui_role === "transit");
+  const victims = participants.filter((p) => p.ui_role === "victim");
+  const shortHistoryAccs = participants.filter((p) => p.short_history === true);
+  const channels = Array.isArray(activeCase.channels) ? activeCase.channels.filter(Boolean) : [];
+  const atmUsed = hasAtmChannel(channels);
+  const topReasons = Array.isArray(activeCase.top_reasons) ? activeCase.top_reasons : [];
+  const sortedByRisk = [...participants].sort(
+    (a, b) => (Number(b.risk_score) || 0) - (Number(a.risk_score) || 0)
+  );
+  const primaryAcc = sinks[0] || sortedByRisk[0] || null;
+
+  if (questionKey === "roles") {
+    const parts = [];
+    if (lang === "en") {
+      if (sinks.length > 0) {
+        parts.push(`Collection/cash-out (${sinks.map((p) => p.id).join(", ")}): receives aggregated inflows.`);
+      }
+      if (transits.length > 0) {
+        parts.push(`Transit (${transits.map((p) => p.id).join(", ")}): passes funds onward within ${formatDuration(activeCase.duration_min)}.`);
+      }
+      if (victims.length > 0) {
+        parts.push(`Possible payer (${victims.map((p) => p.id).join(", ")}): origin of incoming funds (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+      }
+      if (parts.length === 0) {
+        parts.push(`All ${participants.length} accounts are marked based on transfer direction (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+      }
+      parts.push("Roles reflect position in the transfer graph only, not a conclusion.");
+      return parts.join(" ");
+    }
+    if (lang === "kz") {
+      if (sinks.length > 0) {
+        parts.push(`Жинақтау/шығару нүктесі (${sinks.map((p) => p.id).join(", ")}): кіріс ағындарын өзіне жинайды.`);
+      }
+      if (transits.length > 0) {
+        parts.push(`Транзиттік делдал (${transits.map((p) => p.id).join(", ")}): қаражатты ${formatDuration(activeCase.duration_min)} ішінде әрі қарай өткізеді.`);
+      }
+      if (victims.length > 0) {
+        parts.push(`Ықтимал төлеуші (${victims.map((p) => p.id).join(", ")}): бастапқы аударым көзі (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+      }
+      if (parts.length === 0) {
+        parts.push(`Барлық ${participants.length} шот аударым бағыты бойынша белгіленген (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+      }
+      parts.push("Рөлдер тек графтағы орынды көрсетеді, бұл соңғы қорытынды емес.");
+      return parts.join(" ");
+    }
+    if (sinks.length > 0) {
+      parts.push(`Точка сбора/вывода (${sinks.map((p) => p.id).join(", ")}): аккумулирует входящий поток.`);
+    }
+    if (transits.length > 0) {
+      parts.push(`Транзит (${transits.map((p) => p.id).join(", ")}): пропускает средства дальше за ${formatDuration(activeCase.duration_min)}.`);
+    }
+    if (victims.length > 0) {
+      parts.push(`Возможный плательщик (${victims.map((p) => p.id).join(", ")}): источник входящих переводов (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+    }
+    if (parts.length === 0) {
+      parts.push(`Для ${participants.length} счетов роли определены по направлению потока (${formatAmount(activeCase.total_in)} → ${formatAmount(activeCase.total_out)}).`);
+    }
+    parts.push("Роль отражает позицию в графе, а не вывод о статусе клиента.");
+    return parts.join(" ");
+  }
+
+  if (questionKey === "priority") {
+    const leadReason = topReasons[0]?.text ? `«${topReasons[0].text}»` : null;
+    if (lang === "en") {
+      const target = primaryAcc
+        ? `Start with ${primaryAcc.id} (risk ${Math.round(Number(primaryAcc.risk_score) || 0)}/100).`
+        : "Start with the highest-risk account in the graph.";
+      const atmNote = atmUsed
+        ? " Channels include ATM — check cash-out timing and terminal location."
+        : channels.length > 0
+          ? ` Channels used: ${channels.join(", ")}.`
+          : "";
+      const reasonNote = leadReason ? ` Primary signal: ${leadReason}.` : "";
+      return `${target}${atmNote}${reasonNote} Verify KYC profile and economic purpose of the transfers.`;
+    }
+    if (lang === "kz") {
+      const target = primaryAcc
+        ? `Алдымен ${primaryAcc.id} шотын тексеріңіз (тәуекел ${Math.round(Number(primaryAcc.risk_score) || 0)}/100).`
+        : "Алдымен графтағы ең жоғары тәуекелді шоттан бастаңыз.";
+      const atmNote = atmUsed
+        ? " Арналарда ATM бар — қолма-қол ақша шығару уақыты мен терминалын тексеріңіз."
+        : channels.length > 0
+          ? ` Қолданылған арналар: ${channels.join(", ")}.`
+          : "";
+      const reasonNote = leadReason ? ` Негізгі сигнал: ${leadReason}.` : "";
+      return `${target}${atmNote}${reasonNote} KYC профилі мен аударым мақсатын нақтылаңыз.`;
+    }
+    const target = primaryAcc
+      ? `В первую очередь проверьте счёт ${primaryAcc.id} (риск ${Math.round(Number(primaryAcc.risk_score) || 0)}/100).`
+      : "Начните с узла с наибольшим риском в графе.";
+    const atmNote = atmUsed
+      ? " В каналах зафиксирован ATM — проверьте время и точку снятия наличных."
+      : channels.length > 0
+        ? ` Задействованные каналы: ${channels.join(", ")}.`
+        : "";
+    const reasonNote = leadReason ? ` Ключевой сигнал: ${leadReason}.` : "";
+    return `${target}${atmNote}${reasonNote} Сверьте KYC и назначение платежей по цепочке.`;
+  }
+
+  // false_positive
+  if (lang === "en") {
+    const shortNote =
+      shortHistoryAccs.length > 0
+        ? `${shortHistoryAccs.length} account(s) (${shortHistoryAccs.map((p) => p.id).join(", ")}) have short history (n < 3), so amounts were compared against global p95/p99 thresholds.`
+        : "All participants have baseline history, yet the system lacks KYC, device, and payment purpose data.";
+    const channelNote = !atmUsed
+      ? " No ATM cash-out was observed in this case — the flow may be a legitimate group transfer, family support, or business settlement."
+      : " Even with ATM activity, verify whether the withdrawals match normal customer behavior outside this file.";
+    return `${shortNote}${channelNote}`;
+  }
+  if (lang === "kz") {
+    const shortNote =
+      shortHistoryAccs.length > 0
+        ? `${shortHistoryAccs.length} шотта (${shortHistoryAccs.map((p) => p.id).join(", ")}) тарих аз (n < 3), сондықтан сомалар жалпы p95/p99 шектерімен салыстырылды.`
+        : "Қатысушыларда базалық тарих бар, бірақ жүйеде KYC, құрылғы және төлем мақсаты жоқ.";
+    const channelNote = !atmUsed
+      ? " Бұл істе ATM арқылы шығару тіркелмеген — бұл топтық жинау, отбасылық аударым немесе бизнес есеп айырысу болуы мүмкін."
+      : " ATM операциясы болса да, бұл клиенттің осы файлдан тыс қалыпты мінез-құлқына сай келетінін тексеріңіз.";
+    return `${shortNote}${channelNote}`;
+  }
+  const shortNote =
+    shortHistoryAccs.length > 0
+      ? `У ${shortHistoryAccs.length} счетов (${shortHistoryAccs.map((p) => p.id).join(", ")}) мало истории (n < 3) — сравнение шло с общими порогами p95/p99.`
+      : "У участников достаточно операций в файле, но система не видит KYC, устройства и назначение платежей.";
+  const channelNote = !atmUsed
+    ? " Вывод через ATM не зафиксирован — схема может оказаться семейным переводом, групповым сбором или расчётом по сделке."
+    : " Даже при наличии ATM проверьте, не является ли снятие типичным для клиента вне выгруженного периода.";
+  return `${shortNote}${channelNote}`;
+}
 
 function cx(...parts) {
   return parts.filter(Boolean).join(" ");
@@ -97,23 +326,23 @@ function hasAtmChannel(channels) {
   return channels.some((ch) => String(ch || "").toLowerCase() === "atm");
 }
 
-function buildDraftPlainText(activeCase, explain) {
+function buildDraftPlainText(activeCase, explain, lang) {
   if (!explain?.draft) return "";
   const { summary, facts = [], unknowns = [], next_steps = [] } = explain.draft;
   const lines = [
-    "ЧЕРНОВИК ДЛЯ L1-АНАЛИТИКА — не является выводом",
-    activeCase ? `Дело ${activeCase.id}: ${activeCase.title} (${activeCase.score}/100)` : "",
+    t(lang, "assistant.disclaimer"),
+    activeCase ? `${t(lang, "case.label", { id: activeCase.id })}: ${activeCase.title} (${activeCase.score}/100)` : "",
     "",
-    "Кратко:",
+    `${t(lang, "assistant.summary")}:`,
     summary || "",
     "",
-    "Наблюдаемые факты:",
+    `${t(lang, "assistant.facts")}:`,
     ...facts.map((f) => `- ${f}`),
     "",
-    "Чего система не знает / чего не хватает для вывода:",
+    `${t(lang, "assistant.unknowns")}:`,
     ...unknowns.map((u) => `- ${u}`),
     "",
-    "Что проверить дальше:",
+    `${t(lang, "assistant.nextSteps")}:`,
     ...next_steps.map((s) => `- ${s}`),
   ];
   return lines.join("\n").trim();
@@ -128,6 +357,7 @@ export function CaseView({
   onOpenAccount,
   onOpenTx,
   onOpenMediumTx,
+  lang = "ru",
 }) {
   const bundleCases = bundle?.cases;
   const bundleAccounts = bundle?.accounts;
@@ -172,7 +402,8 @@ export function CaseView({
     node: null,
   });
 
-  // Черновики справок по ID дела
+  // Помощник расследования и черновики справок по ID дела
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [explainByCase, setExplainByCase] = useState({});
   const [explainLoadingCaseId, setExplainLoadingCaseId] = useState(null);
   const [explainErrorState, setExplainErrorState] = useState({
@@ -180,6 +411,7 @@ export function CaseView({
     message: null,
   });
   const [copiedCaseId, setCopiedCaseId] = useState(null);
+  const [quickQuestionByCase, setQuickQuestionByCase] = useState({});
 
   // Доступные типы схем в текущем наборе
   const availableTypes = useMemo(() => {
@@ -336,7 +568,7 @@ export function CaseView({
 
   const handleCopyDraft = async () => {
     if (!activeCase) return;
-    const text = buildDraftPlainText(activeCase, activeExplain);
+    const text = buildDraftPlainText(activeCase, activeExplain, lang);
     if (!text) return;
     const targetCaseId = activeCase.id;
     try {
@@ -357,21 +589,17 @@ export function CaseView({
   if (cases.length === 0) {
     return (
       <div className="space-y-4">
-        <Alert variant="success" title="Подозрительных схем не найдено">
-          Подозрительных схем не найдено. Это не гарантия отсутствия мошенничества — см.
-          ограничения.
+        <Alert variant="success" title={t(lang, "case.emptyTitle")}>
+          {t(lang, "case.emptyText")}
         </Alert>
 
         {mediumTxCount > 0 && (
           <button
             type="button"
             onClick={() => onOpenMediumTx?.()}
-            className="w-full sm:w-auto inline-flex items-center gap-2 rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/10 px-4 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-colors duration-150 cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center gap-2 rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/10 px-4 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
-            <span>
-              Также {mediumTxCount} операций среднего риска (невозможное перемещение) → открыть в
-              Транзакциях
-            </span>
+            <span>{t(lang, "case.mediumTxBanner", { count: mediumTxCount })}</span>
           </button>
         )}
 
@@ -382,13 +610,13 @@ export function CaseView({
                 className="w-4 h-4 text-[#30A46C] shrink-0"
                 aria-hidden="true"
               />
-              <span>Защита от ложных тревог</span>
+              <span>{t(lang, "case.guardTitle")}</span>
             </div>
             <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-              <li>{guard.salary_tx} зарплат — 0 тревог</li>
-              <li>{guard.merchants} магазинов — 0 тревог</li>
-              <li>Групповой сбор ({guard.group_tx} оп.) — 0 тревог</li>
-              <li>Крупная покупка {formatAmount(guard.max_safe_amount)} — низкий риск</li>
+              <li>{t(lang, "case.guardSalary", { count: guard.salary_tx })}</li>
+              <li>{t(lang, "case.guardMerchants", { count: guard.merchants })}</li>
+              <li>{t(lang, "case.guardGroup", { count: guard.group_tx })}</li>
+              <li>{t(lang, "case.guardLargePurchase", { amount: formatAmount(guard.max_safe_amount) })}</li>
             </ul>
           </Card>
         )}
@@ -416,7 +644,7 @@ export function CaseView({
   const renderGraphSection = () => (
     <div className="space-y-3">
       {graphError && (
-        <Alert variant="error" title="Ошибка загрузки графа">
+        <Alert variant="error" title={t(lang, "case.graphErrorTitle")}>
           {graphError}
         </Alert>
       )}
@@ -424,9 +652,10 @@ export function CaseView({
       <GraphCanvas
         graph={activeGraph}
         loading={graphLoading}
-        title={activeCase ? `${activeCase.id} · ${activeCase.title}` : "Граф дела"}
+        title={activeCase ? `${activeCase.id} · ${activeCase.title}` : t(lang, "case.graphFallbackTitle")}
         selectedNodeId={selectedNode?.id ?? null}
         txById={txById}
+        lang={lang}
         onNodeClick={(node) =>
           setSelectedNodeState({ caseId: activeCase?.id ?? null, node })
         }
@@ -442,10 +671,14 @@ export function CaseView({
             <span className="font-mono text-[13px] font-semibold text-[#111113] dark:text-[#F5F5F7]">
               {selectedNode.id}
             </span>
-            <RoleChip role={selectedNode.role || accountMap.get(selectedNode.id)?.ui_role} />
-            <RiskBadge
+            <LocalizedRoleChip
+              role={selectedNode.role || accountMap.get(selectedNode.id)?.ui_role}
+              lang={lang}
+            />
+            <LocalizedRiskBadge
               score={selectedNode.risk_score}
               level={selectedNode.risk_level}
+              lang={lang}
             />
             {selectedNode.short_history && <ShortHistoryBadge compact />}
           </div>
@@ -456,14 +689,14 @@ export function CaseView({
               size="sm"
               onClick={() => onOpenAccount?.(selectedNode.id)}
             >
-              Открыть граф счёта
+              {t(lang, "case.openAccountGraph")}
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setSelectedNodeState({ caseId: null, node: null })}
-              aria-label="Скрыть карточку счёта"
+              aria-label={t(lang, "case.hideAccountCard")}
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </Button>
@@ -487,7 +720,7 @@ export function CaseView({
       >
         <div className="space-y-1">
           <div className="text-xs font-mono text-[#78716C] dark:text-[#8E8E93]">
-            Дело {activeCase.id}
+            {t(lang, "case.label", { id: activeCase.id })}
           </div>
           <h2 className="font-editorial text-xl font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug">
             {activeCase.title}
@@ -510,14 +743,16 @@ export function CaseView({
               /100
             </span>
           </div>
-          <RiskBadge score={activeCase.score} level={activeLevel} />
+          <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
         </div>
 
         <RiskRuler score={activeScore} threshold={70} />
 
         {anyShortHistory && (
           <div>
-            <ShortHistoryBadge />
+            <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset tabular-nums text-amber-700 dark:text-[#F5A623] bg-amber-500/10 ring-amber-500/30">
+              {t(lang, "case.shortHistoryFull")}
+            </span>
           </div>
         )}
       </div>
@@ -526,63 +761,64 @@ export function CaseView({
 
   // Секция 2: Почему сработало + Механика паттерна (Accordion)
   const renderReasonsSection = () => {
-    const mechanicText = activeCase?.type ? PATTERN_MECHANICS[activeCase.type] : null;
+    const mechanicKey = activeCase?.type ? `case.mechanic.${activeCase.type}` : null;
+    const mechanicText =
+      mechanicKey && CASE_TYPE_MAP[activeCase.type] ? t(lang, mechanicKey) : null;
     return (
-    <>
-    <AccordionItem
-      title="Почему сработало"
-      defaultOpen
-      className="border-t-0"
-      badge={
-        <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
-          {totalPoints > 100
-            ? `${totalPoints} → 100`
-            : `${totalPoints} б.`}
-        </span>
-      }
-    >
-      <div className="space-y-3">
-
-      {topReasons.length === 0 ? (
-        <p className="text-xs text-[#78716C] dark:text-[#8E8E93]">
-          Подробная разбивка факторов недоступна.
-        </p>
-      ) : (
-        <ul className="space-y-2.5">
-          {topReasons.map((reason, idx) => {
-            const pts = Math.max(0, Number(reason.points) || 0);
-            const widthPct = Math.max(8, Math.round((pts / maxReasonPoints) * 100));
-            return (
-              <li key={reason.code || idx} className="space-y-1">
-                <div className="flex items-start justify-between gap-2 text-xs">
-                  <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
-                    {reason.text}
-                  </span>
-                  <span className="font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7] shrink-0">
-                    +{pts}
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-[#F5F4F0] dark:bg-[#1A1A1F] overflow-hidden">
-                  <div
-                    className={cx("h-full rounded-full", getRiskBarFill(activeLevel))}
-                    style={{ width: `${widthPct}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      </div>
-    </AccordionItem>
-    {mechanicText && (
-      <AccordionItem title="Механика паттерна" defaultOpen={false}>
-        <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-          {mechanicText}
-        </p>
-      </AccordionItem>
-    )}
-    </>
+      <>
+        <AccordionItem
+          title={t(lang, "case.whyTriggered")}
+          defaultOpen
+          className="border-t-0"
+          badge={
+            <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
+              {totalPoints > 100
+                ? `${totalPoints} → 100`
+                : `${totalPoints} ${t(lang, "case.pointsUnit")}`}
+            </span>
+          }
+        >
+          <div className="space-y-3">
+            {topReasons.length === 0 ? (
+              <p className="text-xs text-[#78716C] dark:text-[#8E8E93]">
+                {t(lang, "case.noReasons")}
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {topReasons.map((reason, idx) => {
+                  const pts = Math.max(0, Number(reason.points) || 0);
+                  const widthPct = Math.max(8, Math.round((pts / maxReasonPoints) * 100));
+                  return (
+                    <li key={reason.code || idx} className="space-y-1">
+                      <div className="flex items-start justify-between gap-2 text-xs">
+                        <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
+                          {reason.text}
+                        </span>
+                        <span className="font-semibold tabular-nums text-[#111113] dark:text-[#F5F5F7] shrink-0">
+                          +{pts}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#F5F4F0] dark:bg-[#1A1A1F] overflow-hidden">
+                        <div
+                          className={cx("h-full rounded-full", getRiskBarFill(activeLevel))}
+                          style={{ width: `${widthPct}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </AccordionItem>
+        {mechanicText && (
+          <AccordionItem title={t(lang, "case.patternMechanics")} defaultOpen={false}>
+            <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+              {mechanicText}
+            </p>
+          </AccordionItem>
+        )}
+      </>
     );
   };
 
@@ -591,14 +827,14 @@ export function CaseView({
     <div className="p-4 sm:p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7]">
-          Решение аналитика
+          {t(lang, "case.decisionTitle")}
         </h3>
-        <ReviewChip status={activeStatus} />
+        <LocalizedReviewChip status={activeStatus} lang={lang} />
       </div>
 
       <div className="flex items-center gap-1.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1A1A1F] border border-[#E7E5E4] dark:border-[#232329] px-2.5 py-1.5 text-xs text-[#57534E] dark:text-[#8E8E93]">
         <ShieldOff className="w-3.5 h-3.5 shrink-0 text-[#78716C] dark:text-[#8E8E93]" aria-hidden="true" />
-        <span>Автоблокировка отключена — решение принимает аналитик</span>
+        <span>{t(lang, "case.noAutoblock")}</span>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -613,7 +849,7 @@ export function CaseView({
               "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 hover:bg-[#E5484D]/15 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 dark:hover:bg-[#E5484D]/20 ring-1 ring-[#E5484D]/35"
           )}
         >
-          Отметить для проверки
+          {t(lang, "case.flagBtn")}
         </Button>
         <Button
           variant="secondary"
@@ -626,7 +862,7 @@ export function CaseView({
               "border-[#30A46C] text-emerald-700 bg-emerald-500/10 hover:bg-emerald-500/15 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 dark:hover:bg-[#30A46C]/20 ring-1 ring-[#30A46C]/35"
           )}
         >
-          Проверено: норма
+          {t(lang, "case.clearBtn")}
         </Button>
       </div>
 
@@ -635,181 +871,261 @@ export function CaseView({
           htmlFor={`case-note-${activeCase?.id}`}
           className="block text-xs font-medium text-[#57534E] dark:text-[#8E8E93]"
         >
-          Заметка аналитика
+          {t(lang, "case.noteLabel")}
         </label>
         <textarea
           id={`case-note-${activeCase?.id}`}
           rows={3}
           value={activeNote}
           onChange={handleNoteChange}
-          placeholder="Комментарий по проверке, запрос в смежное подразделение…"
+          placeholder={t(lang, "case.notePlaceholder")}
           className="w-full rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] px-3 py-2 text-sm text-[#111113] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7] transition-colors duration-150"
         />
         <p className="text-xs text-[#78716C] dark:text-[#8E8E93]">
-          Хранится только в этом браузере
+          {t(lang, "case.noteLocalOnly")}
         </p>
       </div>
     </div>
   );
 
-  // Секция 4: Черновик справки (AI Explain)
+  // Секция 4: ИИ-помощник расследования («Спросить помощника»)
+  const activeQuickKey = activeCase ? quickQuestionByCase[activeCase.id] || null : null;
+  const activeQuickAnswer =
+    activeCase && activeQuickKey
+      ? buildDeterministicFollowUp(activeQuickKey, activeCase, participants, lang)
+      : null;
+
+  const quickQuestions = [
+    { key: "roles", label: t(lang, "assistant.q.roles") },
+    { key: "priority", label: t(lang, "assistant.q.priority") },
+    { key: "false_positive", label: t(lang, "assistant.q.falsePositive") },
+  ];
+
   const renderExplainSection = () => (
-    <div className="p-4 sm:p-5 border-t border-[#E7E5E4] dark:border-[#232329] space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7]">
-          Черновик справки
-        </h3>
-        {activeExplain?.source && (
-          <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
-            {activeExplain.source === "llm" ? "ИИ-черновик" : "Шаблон"}
-          </span>
-        )}
-      </div>
-
-      <Button
-        variant="secondary"
-        icon={FileText}
-        disabled={explainLoading}
-        onClick={handleGenerateExplain}
-        className="w-full"
+    <div className="border-t border-[#E7E5E4] dark:border-[#232329]">
+      {/* Кнопка-триггер «Спросить помощника» */}
+      <button
+        type="button"
+        onClick={() => setAssistantOpen((prev) => !prev)}
+        aria-expanded={assistantOpen}
+        className="w-full flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 text-left transition-all duration-150 hover:bg-[#F5F4F0]/60 dark:hover:bg-[#1A1A1F]/60 cursor-pointer"
       >
-        {explainLoading
-          ? "Формируем черновик…"
-          : activeExplain
-            ? "Обновить черновик"
-            : "Сформировать черновик"}
-      </Button>
-
-      {explainError && (
-        <Alert variant="error" title="Не удалось сформировать черновик">
-          {explainError}
-        </Alert>
-      )}
-
-      {explainLoading && !activeExplain && (
-        <div className="space-y-2">
-          <SkeletonBlock className="h-8 w-full" />
-          <SkeletonBlock className="h-24 w-full" />
-        </div>
-      )}
-
-      {activeExplain?.draft && (
-        <div className="rounded-xl border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-[#FAF9F6] dark:bg-[#0B0B0D]">
-          {/* Верхняя amber-плашка */}
-          <div className="px-3.5 py-2 bg-[#F5A623]/12 dark:bg-[#F5A623]/15 border-b border-[#F5A623]/30 text-[11px] font-semibold tracking-wide text-amber-800 dark:text-[#F5A623]">
-            ЧЕРНОВИК ДЛЯ L1-АНАЛИТИКА — не является выводом
-          </div>
-
-          <div className="p-3.5 space-y-3.5 text-sm text-[#57534E] dark:text-[#D1D1D6]">
-            {/* 1. Кратко */}
-            {activeExplain.draft.summary && (
-              <div className="space-y-1">
-                <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
-                  Кратко
-                </div>
-                <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-                  {activeExplain.draft.summary}
-                </p>
-              </div>
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+          <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
+            {t(lang, "assistant.trigger")}
+          </span>
+          <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#F5F4F0] text-[#57534E] border border-[#E7E5E4] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:border-[#232329] shrink-0">
+            {t(lang, "assistant.badge")}
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-2 shrink-0">
+          {activeExplain?.source && (
+            <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
+              {activeExplain.source === "llm"
+                ? t(lang, "assistant.sourceLlm")
+                : t(lang, "assistant.sourceTemplate")}
+            </span>
+          )}
+          <ChevronDown
+            className={cx(
+              "w-4 h-4 text-[#635F59] dark:text-[#8E8E93] transition-transform duration-200",
+              assistantOpen && "rotate-180"
             )}
+            aria-hidden="true"
+          />
+        </span>
+      </button>
 
-            {/* 2. Наблюдаемые факты */}
-            {Array.isArray(activeExplain.draft.facts) &&
-              activeExplain.draft.facts.length > 0 && (
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
-                    Наблюдаемые факты
-                  </div>
-                  <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
-                    {activeExplain.draft.facts.map((fact, idx) => (
-                      <li key={idx}>{fact}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+      {assistantOpen && (
+        <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-0.5 space-y-3 animate-fade-up">
+          <Button
+            variant="secondary"
+            icon={Sparkles}
+            disabled={explainLoading}
+            onClick={handleGenerateExplain}
+            className="w-full"
+          >
+            {explainLoading
+              ? t(lang, "assistant.loading")
+              : activeExplain
+                ? t(lang, "assistant.refreshBtn")
+                : t(lang, "assistant.explainBtn")}
+          </Button>
 
-            {/* 3. Чего система не знает — ВСЕГДА виден, янтарный акцент #F5A623 */}
-            <div className="rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/[0.08] dark:bg-[#F5A623]/[0.09] dark:border-[#F5A623]/30 p-3 space-y-1.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-1.5 text-xs font-semibold text-amber-900 dark:text-[#F5A623]">
-                  <HelpCircle
-                    className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <span>Чего система не знает / чего не хватает для вывода</span>
-                </div>
-                <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#F5A623]/15 text-amber-800 dark:text-[#F5A623]">
-                  L1-черновик
-                </span>
+          {explainError && (
+            <Alert variant="error" title={t(lang, "assistant.errorTitle")}>
+              {explainError}
+            </Alert>
+          )}
+
+          {explainLoading && !activeExplain && (
+            <div className="space-y-2">
+              <SkeletonBlock className="h-8 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+            </div>
+          )}
+
+          {activeExplain?.draft && (
+            <div className="rounded-xl border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-[#FAF9F6] dark:bg-[#0B0B0D]">
+              {/* Верхняя amber-плашка */}
+              <div className="px-3.5 py-2 bg-[#F5A623]/12 dark:bg-[#F5A623]/15 border-b border-[#F5A623]/30 text-[11px] font-semibold tracking-wide text-amber-800 dark:text-[#F5A623]">
+                {t(lang, "assistant.disclaimer")}
               </div>
-              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
-                {(Array.isArray(activeExplain.draft.unknowns) &&
-                activeExplain.draft.unknowns.length > 0
-                  ? activeExplain.draft.unknowns
-                  : [
-                      "Назначение платежей и экономическое основание переводов.",
-                      "Данные KYC и возможные связи между владельцами счетов.",
-                      "История операций вне рассматриваемого периода, устройства и IP.",
-                    ]
-                ).map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
-            </div>
 
-            {/* 4. Что проверить дальше */}
-            {Array.isArray(activeExplain.draft.next_steps) &&
-              activeExplain.draft.next_steps.length > 0 && (
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
-                    Что проверить дальше
+              <div className="p-3.5 space-y-3.5 text-sm text-[#57534E] dark:text-[#D1D1D6]">
+                {/* 1. Кратко */}
+                {activeExplain.draft.summary && (
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                      {t(lang, "assistant.summary")}
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                      {activeExplain.draft.summary}
+                    </p>
                   </div>
-                  <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
-                    {activeExplain.draft.next_steps.map((step, idx) => (
-                      <li key={idx}>{step}</li>
+                )}
+
+                {/* 2. Наблюдаемые факты */}
+                {Array.isArray(activeExplain.draft.facts) &&
+                  activeExplain.draft.facts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                        {t(lang, "assistant.facts")}
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
+                        {activeExplain.draft.facts.map((fact, idx) => (
+                          <li key={idx}>{fact}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {/* 3. Чего система не знает — ВСЕГДА виден, янтарный акцент #F5A623 */}
+                <div className="rounded-lg border border-[#F5A623]/35 bg-[#F5A623]/[0.08] dark:bg-[#F5A623]/[0.09] dark:border-[#F5A623]/30 p-3 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-1.5 text-xs font-semibold text-amber-900 dark:text-[#F5A623]">
+                      <HelpCircle
+                        className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>{t(lang, "assistant.unknowns")}</span>
+                    </div>
+                    <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#F5A623]/15 text-amber-800 dark:text-[#F5A623]">
+                      {t(lang, "assistant.badge")}
+                    </span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                    {(Array.isArray(activeExplain.draft.unknowns) &&
+                    activeExplain.draft.unknowns.length > 0
+                      ? activeExplain.draft.unknowns
+                      : [
+                          t(lang, "assistant.unknownDefault1"),
+                          t(lang, "assistant.unknownDefault2"),
+                          t(lang, "assistant.unknownDefault3"),
+                        ]
+                    ).map((item, idx) => (
+                      <li key={idx}>{item}</li>
                     ))}
                   </ul>
                 </div>
-              )}
-          </div>
 
-          {/* Подвал черновика */}
-          <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
-            <div className="flex items-center justify-between gap-2">
-              <span>В ИИ отправлены только обезличенные признаки</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={copied ? Check : Copy}
-                onClick={handleCopyDraft}
-                className="shrink-0"
-              >
-                {copied ? "Скопировано" : "Копировать"}
-              </Button>
-            </div>
-
-            {Array.isArray(activeExplain.sent_features) &&
-              activeExplain.sent_features.length > 0 && (
-                <details className="group">
-                  <summary className="cursor-pointer select-none font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors duration-150">
-                    Что отправлено
-                  </summary>
-                  <dl className="mt-2 space-y-1 border-t border-[#E7E5E4] dark:border-[#232329] pt-2">
-                    {activeExplain.sent_features.map((feat, idx) => (
-                      <div
-                        key={feat.key || idx}
-                        className="flex items-baseline justify-between gap-3 text-xs"
-                      >
-                        <dt className="text-[#78716C] dark:text-[#8E8E93]">{feat.key}</dt>
-                        <dd className="text-right font-medium text-[#111113] dark:text-[#F5F5F7] tabular-nums">
-                          {String(feat.value ?? "—")}
-                        </dd>
+                {/* 4. Что проверить дальше */}
+                {Array.isArray(activeExplain.draft.next_steps) &&
+                  activeExplain.draft.next_steps.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-[#111113] dark:text-[#F5F5F7]">
+                        {t(lang, "assistant.nextSteps")}
                       </div>
-                    ))}
-                  </dl>
-                </details>
+                      <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
+                        {activeExplain.draft.next_steps.map((step, idx) => (
+                          <li key={idx}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </div>
+
+              {/* Подвал черновика */}
+              <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
+                <div className="flex items-center justify-between gap-2">
+                  <span>{t(lang, "assistant.anonymized")}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={copied ? Check : Copy}
+                    onClick={handleCopyDraft}
+                    className="shrink-0"
+                  >
+                    {copied ? t(lang, "assistant.copied") : t(lang, "assistant.copy")}
+                  </Button>
+                </div>
+
+                {Array.isArray(activeExplain.sent_features) &&
+                  activeExplain.sent_features.length > 0 && (
+                    <details className="group">
+                      <summary className="cursor-pointer select-none font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors duration-150">
+                        {t(lang, "assistant.whatSent")}
+                      </summary>
+                      <dl className="mt-2 space-y-1 border-t border-[#E7E5E4] dark:border-[#232329] pt-2">
+                        {activeExplain.sent_features.map((feat, idx) => (
+                          <div
+                            key={feat.key || idx}
+                            className="flex items-baseline justify-between gap-3 text-xs"
+                          >
+                            <dt className="text-[#78716C] dark:text-[#8E8E93]">{feat.key}</dt>
+                            <dd className="text-right font-medium text-[#111113] dark:text-[#F5F5F7] tabular-nums">
+                              {String(feat.value ?? "—")}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {/* 3 быстрых детерминированных уточнения после получения объяснения */}
+          {activeExplain?.draft && (
+            <div className="space-y-2 pt-1">
+              <div className="text-[11px] font-medium text-[#78716C] dark:text-[#8E8E93]">
+                {t(lang, "assistant.quickTitle")}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {quickQuestions.map((q) => {
+                  const isActive = activeQuickKey === q.key;
+                  return (
+                    <button
+                      key={q.key}
+                      type="button"
+                      onClick={() =>
+                        setQuickQuestionByCase((prev) => ({
+                          ...prev,
+                          [activeCase.id]: prev[activeCase.id] === q.key ? null : q.key,
+                        }))
+                      }
+                      aria-pressed={isActive}
+                      className={cx(
+                        "rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer",
+                        isActive
+                          ? "bg-[#1A1918] text-white border-[#1A1918] dark:bg-[#27272A] dark:border-[#52525B] dark:text-[#F5F5F7]"
+                          : "bg-white text-[#57534E] border-[#E7E5E4] hover:border-[#D6D3D1] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#D1D1D6] dark:border-[#232329] dark:hover:border-[#3A3A44] dark:hover:bg-[#1A1A1F]"
+                      )}
+                    >
+                      {q.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeQuickAnswer && (
+                <div className="rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 p-3 text-xs leading-relaxed text-[#57534E] dark:text-[#D1D1D6] animate-fade-up">
+                  {activeQuickAnswer}
+                </div>
               )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -818,7 +1134,7 @@ export function CaseView({
   // Секция 5: Участники дела
   const renderParticipantsSection = ({ borderTop = true } = {}) => (
     <AccordionItem
-      title="Участники дела"
+      title={t(lang, "case.participantsTitle")}
       defaultOpen
       className={!borderTop ? "border-t-0" : undefined}
       badge={
@@ -827,7 +1143,6 @@ export function CaseView({
         </span>
       }
     >
-
       <ul className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329]">
         {participants.map((acc) => (
           <li key={acc.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
@@ -841,11 +1156,11 @@ export function CaseView({
               </button>
               <div className="flex items-center gap-1.5 shrink-0">
                 {acc.short_history && <ShortHistoryBadge compact />}
-                <RiskBadge score={acc.risk_score} level={acc.risk_level} />
+                <LocalizedRiskBadge score={acc.risk_score} level={acc.risk_level} lang={lang} />
               </div>
             </div>
             <div>
-              <RoleChip role={acc.ui_role} />
+              <LocalizedRoleChip role={acc.ui_role} lang={lang} />
             </div>
           </li>
         ))}
@@ -865,7 +1180,7 @@ export function CaseView({
       <Card className="p-3.5 space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-medium text-[#111113] dark:text-[#F5F5F7] tabular-nums">
-            Просмотрено {reviewedCount} из {cases.length}
+            {t(lang, "case.reviewedProgress", { done: reviewedCount, total: cases.length })}
           </span>
           <span className="text-[#78716C] dark:text-[#8E8E93] tabular-nums">
             {reviewProgressPct}%
@@ -883,7 +1198,7 @@ export function CaseView({
       {availableTypes.length > 1 && (
         <div
           role="group"
-          aria-label="Фильтр по типу схемы"
+          aria-label={t(lang, "case.filterAria")}
           className="flex flex-wrap gap-1.5"
         >
           <button
@@ -891,31 +1206,31 @@ export function CaseView({
             onClick={() => setTypeFilter("all")}
             aria-pressed={activeFilter === "all"}
             className={cx(
-              "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums",
+              "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-all duration-150 active:scale-[0.98] cursor-pointer tabular-nums",
               activeFilter === "all"
                 ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
-                : "bg-white text-[#57534E] border-[#E7E5E4] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:bg-[#1A1A1F]"
+                : "bg-white text-[#57534E] border-[#E7E5E4] hover:border-[#D6D3D1] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:border-[#3A3A44] dark:hover:bg-[#1A1A1F]"
             )}
           >
-            Все ({cases.length})
+            {t(lang, "filter.all")} ({cases.length})
           </button>
-          {availableTypes.map((t) => {
-            const count = cases.filter((c) => c.type === t.key).length;
-            const active = activeFilter === t.key;
+          {availableTypes.map((typeItem) => {
+            const count = cases.filter((c) => c.type === typeItem.key).length;
+            const active = activeFilter === typeItem.key;
             return (
               <button
-                key={t.key}
+                key={typeItem.key}
                 type="button"
-                onClick={() => setTypeFilter(t.key)}
+                onClick={() => setTypeFilter(typeItem.key)}
                 aria-pressed={active}
                 className={cx(
-                  "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer tabular-nums",
+                  "min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg text-xs font-medium border transition-all duration-150 active:scale-[0.98] cursor-pointer tabular-nums",
                   active
                     ? "bg-[#111113] text-white border-[#111113] dark:bg-[#F5F5F7] dark:text-[#0B0B0D] dark:border-[#F5F5F7]"
-                    : "bg-white text-[#57534E] border-[#E7E5E4] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:bg-[#1A1A1F]"
+                    : "bg-white text-[#57534E] border-[#E7E5E4] hover:border-[#D6D3D1] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:border-[#232329] dark:hover:border-[#3A3A44] dark:hover:bg-[#1A1A1F]"
                 )}
               >
-                {t.label} ({count})
+                {t(lang, `case.type.${typeItem.key}`)} ({count})
               </button>
             );
           })}
@@ -944,23 +1259,23 @@ export function CaseView({
                 }
               }}
               className={cx(
-                "p-3.5 border-l-[3px] cursor-pointer transition-colors duration-150 hover:bg-[#FAF9F6] dark:hover:bg-[#1A1A1F]/70",
+                "p-3.5 border-l-[3px] cursor-pointer transition-all duration-150 hover:bg-[#FAF9F6] hover:border-[#D6D3D1] dark:hover:bg-[#1A1A1F]/70 dark:hover:border-[#3A3A44]",
                 getRiskLeftBorder(level),
                 isSelected && "ring-2 ring-[#111113] dark:ring-[#F5F5F7]"
               )}
             >
-              {/* Строка 1: иконка + заголовок + RiskBadge */}
+              {/* Строка 1: иконка + полный заголовок без truncate + RiskBadge */}
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-start gap-1.5 min-w-0">
                   <TypeIcon
-                    className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] shrink-0"
+                    className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
-                  <span className="text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
-                    {c.title}
+                  <span className="text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] leading-snug break-words">
+                    {formatShortCaseTitle(c.title)}
                   </span>
                 </div>
-                <RiskBadge score={c.score} level={level} />
+                <LocalizedRiskBadge score={c.score} level={level} lang={lang} />
               </div>
 
               {/* Строка 2: путь моноширинным шрифтом */}
@@ -974,14 +1289,14 @@ export function CaseView({
                   {formatAmount(c.total_in)} → {formatAmount(c.total_out)}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                  {c.n_tx} оп.
+                  {c.n_tx} {t(lang, "case.opsUnit")}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
                   {formatDuration(c.duration_min)}
                 </span>
                 {showAtm && (
                   <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                    вывод: ATM
+                    {t(lang, "case.atmCashout")}
                   </span>
                 )}
               </div>
@@ -995,7 +1310,7 @@ export function CaseView({
 
               {/* Низ: ReviewChip */}
               <div className="mt-2.5 flex items-center justify-between gap-2">
-                <ReviewChip status={reviewStatus} />
+                <LocalizedReviewChip status={reviewStatus} lang={lang} />
                 <span className="font-mono text-[11px] text-[#78716C] dark:text-[#8E8E93]">
                   {c.id}
                 </span>
@@ -1010,10 +1325,9 @@ export function CaseView({
         <button
           type="button"
           onClick={() => onOpenMediumTx?.()}
-          className="w-full rounded-xl border border-[#F5A623]/35 bg-[#F5A623]/10 px-3.5 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-colors duration-150 cursor-pointer"
+          className="w-full rounded-xl border border-[#F5A623]/35 bg-[#F5A623]/10 px-3.5 py-2.5 text-left text-xs font-medium text-amber-800 dark:text-[#F5A623] hover:bg-[#F5A623]/15 transition-all duration-150 active:scale-[0.98] cursor-pointer"
         >
-          Также {mediumTxCount} операций среднего риска (невозможное перемещение) → открыть в
-          Транзакциях
+          {t(lang, "case.mediumTxBanner", { count: mediumTxCount })}
         </button>
       )}
 
@@ -1025,13 +1339,13 @@ export function CaseView({
               className="w-4 h-4 text-[#30A46C] shrink-0"
               aria-hidden="true"
             />
-            <span>Защита от ложных тревог</span>
+            <span>{t(lang, "case.guardTitle")}</span>
           </div>
           <ul className="mt-2 space-y-1 text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-            <li>{guard.salary_tx} зарплат — 0 тревог</li>
-            <li>{guard.merchants} магазинов — 0 тревог</li>
-            <li>Групповой сбор ({guard.group_tx} оп.) — 0 тревог</li>
-            <li>Крупная покупка {formatAmount(guard.max_safe_amount)} — низкий риск</li>
+            <li>{t(lang, "case.guardSalary", { count: guard.salary_tx })}</li>
+            <li>{t(lang, "case.guardMerchants", { count: guard.merchants })}</li>
+            <li>{t(lang, "case.guardGroup", { count: guard.group_tx })}</li>
+            <li>{t(lang, "case.guardLargePurchase", { amount: formatAmount(guard.max_safe_amount) })}</li>
           </ul>
         </Card>
       )}
@@ -1061,23 +1375,23 @@ export function CaseView({
                 className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] cursor-pointer shrink-0 transition-colors duration-150"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                <span>Дела</span>
+                <span>{t(lang, "case.mobileBack")}</span>
               </button>
               <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
                 {activeCase.title}
               </span>
-              <RiskBadge score={activeCase.score} level={activeLevel} />
+              <LocalizedRiskBadge score={activeCase.score} level={activeLevel} lang={lang} />
             </div>
 
             <div
               role="tablist"
-              aria-label="Разделы дела"
+              aria-label={t(lang, "tab.aria")}
               className="grid grid-cols-3 rounded-lg border border-[#E7E5E4] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]"
             >
               {[
-                { key: "graph", label: "Граф" },
-                { key: "analysis", label: "Причины и ИИ" },
-                { key: "participants", label: "Участники" },
+                { key: "graph", label: t(lang, "case.mobileTabGraph") },
+                { key: "analysis", label: t(lang, "case.mobileTabAnalysis") },
+                { key: "participants", label: t(lang, "case.mobileTabParticipants") },
               ].map((tab, idx) => {
                 const active = mobileTab === tab.key;
                 return (
@@ -1088,7 +1402,7 @@ export function CaseView({
                     aria-selected={active}
                     onClick={() => setMobileTab(tab.key)}
                     className={cx(
-                      "min-h-[40px] px-2 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                      "min-h-[40px] px-2 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer",
                       idx > 0 && "border-l border-[#E7E5E4] dark:border-[#232329]",
                       active
                         ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
@@ -1131,7 +1445,7 @@ export function CaseView({
                   "border-[#E5484D] text-[#E5484D] bg-[#E5484D]/10 dark:border-[#E5484D]/70 dark:text-[#E5484D] dark:bg-[#E5484D]/15 ring-1 ring-[#E5484D]/35"
               )}
             >
-              На проверку
+              {t(lang, "case.flagBtnShort")}
             </Button>
             <Button
               variant="secondary"
@@ -1144,7 +1458,7 @@ export function CaseView({
                   "border-[#30A46C] text-emerald-700 bg-emerald-500/10 dark:border-[#30A46C]/70 dark:text-[#30A46C] dark:bg-[#30A46C]/15 ring-1 ring-[#30A46C]/35"
               )}
             >
-              Норма
+              {t(lang, "case.clearBtnShort")}
             </Button>
           </div>
 

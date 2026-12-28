@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  ArrowRightLeft,
   Banknote,
   ChevronDown,
   ChevronUp,
@@ -15,6 +16,7 @@ import {
   ShieldCheck,
   Smartphone,
   Upload,
+  User,
   Waypoints,
   X,
 } from "lucide-react";
@@ -30,6 +32,14 @@ import {
   uploadCsv,
 } from "./lib/data";
 import {
+  getInitialLang,
+  LANGS,
+  riskLabel,
+  roleLabelLocalized,
+  saveLang,
+  t,
+} from "./lib/i18n";
+import {
   Alert,
   AttachmentCard,
   KineticTraceLoader,
@@ -41,8 +51,6 @@ import {
   KazakhstanTravelMap,
   KpiCard,
   Modal,
-  RiskBadge,
-  RoleChip,
   ShortHistoryBadge,
   ThemeToggle,
 } from "./components/ui";
@@ -135,24 +143,22 @@ function setUrlHash(nextHash) {
   }
 }
 
-function getAnalyzeStageText(progress) {
-  if (progress >= 100) return "Готово — открываем консоль расследований";
-  if (progress >= 65) return "Выделяем схемы риска и фильтруем ложные тревоги…";
-  if (progress >= 30) return "Строим граф связей между счетами…";
-  return "Читаем транзакции и проверяем формат…";
+function getAnalyzeStageText(progress, lang) {
+  if (progress >= 100) return t(lang, "analyze.stage100");
+  if (progress >= 65) return t(lang, "analyze.stage65");
+  if (progress >= 30) return t(lang, "analyze.stage30");
+  return t(lang, "analyze.stage0");
 }
 
-function buildUploadError(err, fallbackMessage) {
-  const rawMsg = err?.message || fallbackMessage || "Не удалось загрузить CSV-файл.";
+function buildUploadError(err, fallbackMessage, lang = "ru") {
+  const rawMsg = err?.message || fallbackMessage || t(lang, "upload.errorTitle");
   const isServerUnavailable =
     /502|503|504|bad gateway|failed to fetch|network/i.test(rawMsg) ||
     err?.status === 502 ||
     err?.status === 503 ||
     err?.status === 504;
 
-  const message = isServerUnavailable
-    ? "Сервер анализа сейчас недоступен (возможно, бэкенд ещё не запущен). Откройте встроенный демо-файл, чтобы сразу перейти в консоль расследований."
-    : rawMsg;
+  const message = isServerUnavailable ? t(lang, "upload.serverUnavailable") : rawMsg;
 
   return {
     code: err?.code || "UPLOAD_ERROR",
@@ -244,12 +250,111 @@ function parseTravelReason(reason, tx) {
   };
 }
 
-const LEVEL_FILTER_OPTIONS = [
-  { key: "all", label: "Все" },
-  { key: "high", label: "Высокий" },
-  { key: "medium", label: "Средний" },
-  { key: "low", label: "Низкий" },
-];
+const LEVEL_FILTER_KEYS = ["all", "high", "medium", "low"];
+
+const RISK_BADGE_STYLES = {
+  low: "text-emerald-700 dark:text-[#30A46C] bg-emerald-500/10 ring-emerald-500/30",
+  medium: "text-amber-700 dark:text-[#F5A623] bg-amber-500/10 ring-amber-500/30",
+  high: "text-[#E5484D] bg-[#E5484D]/10 ring-[#E5484D]/30",
+};
+
+const ROLE_CONFIG = {
+  victim: {
+    className:
+      "border border-dashed border-[#A8A29E] bg-[#FAF9F6] text-[#57534E] dark:border-[#3A3A44] dark:bg-[#1A1A1F] dark:text-[#D1D1D6]",
+    Icon: User,
+  },
+  transit: {
+    className:
+      "border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-[#F5A623]",
+    Icon: ArrowRightLeft,
+  },
+  sink: {
+    className: "border border-[#E5484D]/40 bg-[#E5484D]/10 text-[#E5484D]",
+    Icon: Banknote,
+  },
+  neutral: {
+    className:
+      "border border-[#E7E5E4] bg-[#F5F4F0] text-[#57534E] dark:border-[#232329] dark:bg-[#1A1A1F] dark:text-[#8E8E93]",
+    Icon: null,
+  },
+};
+
+function resolveRiskLevel(score, level) {
+  if (level === "low" || level === "medium" || level === "high") return level;
+  const n = Number(score);
+  if (Number.isFinite(n)) {
+    if (n >= 70) return "high";
+    if (n >= 40) return "medium";
+  }
+  return "low";
+}
+
+function LocalizedRiskBadge({ score, level, lang }) {
+  const resolvedLevel = resolveRiskLevel(score, level);
+  const hasScore = score !== undefined && score !== null && Number.isFinite(Number(score));
+  const label = riskLabel(lang, resolvedLevel);
+  const text = hasScore ? `${Math.round(Number(score))} · ${label}` : label;
+
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset tabular-nums whitespace-nowrap",
+        RISK_BADGE_STYLES[resolvedLevel] || RISK_BADGE_STYLES.low
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+function LocalizedRoleChip({ role = "neutral", lang }) {
+  const normalized = role in ROLE_CONFIG ? role : "neutral";
+  const { className, Icon } = ROLE_CONFIG[normalized];
+  const label = roleLabelLocalized(lang, normalized);
+
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
+        className
+      )}
+    >
+      {Icon && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function LangSwitcher({ lang, onChange }) {
+  return (
+    <div
+      role="group"
+      aria-label={t(lang, "header.langAria")}
+      className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] shrink-0"
+    >
+      {LANGS.map((code) => {
+        const active = lang === code;
+        return (
+          <button
+            key={code}
+            type="button"
+            onClick={() => onChange(code)}
+            aria-pressed={active}
+            className={cx(
+              "h-7 px-2 rounded-md text-[11px] font-semibold uppercase tracking-wide transition-all duration-150 active:scale-[0.97] cursor-pointer select-none",
+              active
+                ? "bg-[#1A1918] text-white dark:bg-[#27272A] dark:border dark:border-[#52525B] dark:text-[#F5F5F7]"
+                : "border border-transparent text-[#635F59] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#F5F5F7]"
+            )}
+          >
+            {code.toUpperCase()}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const RULES_TABLE = [
   {
@@ -319,30 +424,30 @@ function ChannelCell({ channel }) {
   );
 }
 
-function LevelSegment({ value, onChange, ariaLabel }) {
+function LevelSegment({ value, onChange, ariaLabel, lang }) {
   return (
     <div
       role="group"
       aria-label={ariaLabel}
       className="inline-flex rounded-lg border border-[#EAE6DF] dark:border-[#232329] overflow-hidden shrink-0"
     >
-      {LEVEL_FILTER_OPTIONS.map((opt, idx) => {
-        const active = value === opt.key;
+      {LEVEL_FILTER_KEYS.map((key, idx) => {
+        const active = value === key;
         return (
           <button
-            key={opt.key}
+            key={key}
             type="button"
-            onClick={() => onChange(opt.key)}
+            onClick={() => onChange(key)}
             aria-pressed={active}
             className={cx(
-              "min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 text-xs font-medium transition-all duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap",
+              "min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer whitespace-nowrap",
               idx > 0 && "border-l border-[#EAE6DF] dark:border-[#232329]",
               active
                 ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
                 : "bg-white text-[#57534E] hover:bg-[#F5F4F0] dark:bg-[#131316] dark:text-[#8E8E93] dark:hover:bg-[#1A1A1F]"
             )}
           >
-            {opt.label}
+            {t(lang, `filter.${key}`)}
           </button>
         );
       })}
@@ -376,6 +481,35 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // Язык интерфейса (RU | KZ | EN), сохраняется в localStorage под ключом trace_lang
+  const [lang, setLang] = useState(getInitialLang);
+  const handleLangChange = useCallback((nextLang) => {
+    setLang(nextLang);
+    saveLang(nextLang);
+  }, []);
+
+  // Однократная анимация появления стартового экрана за сессию
+  const [playIntro] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.sessionStorage.getItem("trace_intro_done") !== "1";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!playIntro || typeof window === "undefined") return undefined;
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem("trace_intro_done", "1");
+      } catch {
+        // Игнорируем ошибку доступа к sessionStorage
+      }
+    }, 1250);
+    return () => window.clearTimeout(timer);
+  }, [playIntro]);
 
   // 3-фазный поток входа: upload -> analyzing -> ready
   const [phase, setPhase] = useState("upload");
@@ -647,7 +781,7 @@ export default function App() {
       } catch (err) {
         if (analyzeRunRef.current !== runId) return;
         clearAnalyzeTimers();
-        setUploadError(buildUploadError(err, fallbackError));
+        setUploadError(buildUploadError(err, fallbackError, lang));
         setPhase(returnPhase);
       } finally {
         if (analyzeRunRef.current === runId) {
@@ -655,7 +789,7 @@ export default function App() {
         }
       }
     },
-    [applyBundle, bundle, clearAnalyzeTimers]
+    [applyBundle, bundle, clearAnalyzeTimers, lang]
   );
 
   // Загрузка CSV / Демо / Скачивание results.csv
@@ -665,24 +799,24 @@ export default function App() {
       runAnalysisFlow({
         sourceLabel: file.name || "transactions.csv",
         loader: () => uploadCsv(file),
-        fallbackError: "Не удалось загрузить CSV-файл.",
+        fallbackError: t(lang, "upload.errorTitle"),
         targetHashBuilder: (nextBundle) =>
           nextBundle?.cases?.[0]?.id
             ? `#/cases/${encodeURIComponent(nextBundle.cases[0].id)}`
             : "#/cases",
       });
     },
-    [runAnalysisFlow]
+    [runAnalysisFlow, lang]
   );
 
   const handleLoadDemo = useCallback(() => {
     runAnalysisFlow({
-      sourceLabel: "Демонстрационный набор",
+      sourceLabel: t(lang, "upload.demoSource"),
       loader: () => loadDemo(),
-      fallbackError: "Не удалось загрузить демо-файл.",
+      fallbackError: t(lang, "upload.errorTitle"),
       targetHashBuilder: () => "#/cases",
     });
-  }, [runAnalysisFlow]);
+  }, [runAnalysisFlow, lang]);
 
   const handleDownloadResults = useCallback(async () => {
     if (!bundle) return;
@@ -690,9 +824,9 @@ export default function App() {
     try {
       await downloadResultsCsv(bundle);
     } catch (err) {
-      setUploadError(buildUploadError(err, "Не удалось скачать results.csv."));
+      setUploadError(buildUploadError(err, t(lang, "upload.errorTitle"), lang));
     }
-  }, [bundle]);
+  }, [bundle, lang]);
 
   const triggerFilePicker = useCallback(() => {
     setMobileMenuOpen(false);
@@ -782,7 +916,7 @@ export default function App() {
     () => [
       {
         key: "id",
-        label: "ID",
+        label: t(lang, "tx.col.id"),
         mono: true,
         render: (row) => (
           <span className="font-mono text-[13px] font-medium text-[#1A1918] dark:text-[#F5F5F7] whitespace-nowrap">
@@ -792,7 +926,7 @@ export default function App() {
       },
       {
         key: "ts",
-        label: "Время",
+        label: t(lang, "tx.col.time"),
         render: (row) => (
           <span className="text-xs text-[#57534E] dark:text-[#8E8E93] tabular-nums whitespace-nowrap">
             {formatDateShort(row.ts)}
@@ -801,7 +935,7 @@ export default function App() {
       },
       {
         key: "parties",
-        label: "Отправитель → Получатель",
+        label: t(lang, "tx.col.parties"),
         render: (row) => (
           <div className="inline-flex items-center gap-1.5 font-mono text-[13px] whitespace-nowrap">
             <button
@@ -832,7 +966,7 @@ export default function App() {
       },
       {
         key: "amount",
-        label: "Сумма",
+        label: t(lang, "tx.col.amount"),
         numeric: true,
         render: (row) => (
           <span className="font-medium tabular-nums whitespace-nowrap">
@@ -842,12 +976,12 @@ export default function App() {
       },
       {
         key: "channel",
-        label: "Канал",
+        label: t(lang, "tx.col.channel"),
         render: (row) => <ChannelCell channel={row.channel} />,
       },
       {
         key: "city",
-        label: "Город",
+        label: t(lang, "tx.col.city"),
         render: (row) => (
           <span className="text-xs text-[#57534E] dark:text-[#D1D1D6] whitespace-nowrap">
             {row.city || "—"}
@@ -856,14 +990,16 @@ export default function App() {
       },
       {
         key: "risk",
-        label: "Риск",
-        render: (row) => <RiskBadge score={row.risk_score} level={row.risk_level} />,
+        label: t(lang, "tx.col.risk"),
+        render: (row) => (
+          <LocalizedRiskBadge score={row.risk_score} level={row.risk_level} lang={lang} />
+        ),
       },
       {
         key: "reason",
-        label: "Главная причина",
+        label: t(lang, "tx.col.reason"),
         render: (row) => {
-          const text = row.reasons?.[0]?.text || "Без выраженных отклонений";
+          const text = row.reasons?.[0]?.text || t(lang, "tx.noDeviations");
           return (
             <div
               title={text}
@@ -876,7 +1012,7 @@ export default function App() {
       },
       {
         key: "case_id",
-        label: "Дело",
+        label: t(lang, "tx.col.case"),
         render: (row) =>
           row.case_id ? (
             <button
@@ -887,14 +1023,14 @@ export default function App() {
               }}
               className="text-xs font-medium text-[#E5484D] hover:underline whitespace-nowrap cursor-pointer"
             >
-              Дело {row.case_id}
+              {t(lang, "tx.casePrefix", { id: row.case_id })}
             </button>
           ) : (
             <span className="text-xs text-[#78716C] dark:text-[#8E8E93]">—</span>
           ),
       },
     ],
-    [handleOpenAccount, handleSelectCase]
+    [handleOpenAccount, handleSelectCase, lang]
   );
 
   // Колонки таблицы Счетов
@@ -902,7 +1038,7 @@ export default function App() {
     () => [
       {
         key: "id",
-        label: "Счёт",
+        label: t(lang, "acc.col.id"),
         mono: true,
         render: (row) => (
           <button
@@ -919,17 +1055,19 @@ export default function App() {
       },
       {
         key: "role",
-        label: "Роль",
-        render: (row) => <RoleChip role={row.ui_role} />,
+        label: t(lang, "acc.col.role"),
+        render: (row) => <LocalizedRoleChip role={row.ui_role} lang={lang} />,
       },
       {
         key: "risk",
-        label: "Риск",
-        render: (row) => <RiskBadge score={row.risk_score} level={row.risk_level} />,
+        label: t(lang, "acc.col.risk"),
+        render: (row) => (
+          <LocalizedRiskBadge score={row.risk_score} level={row.risk_level} lang={lang} />
+        ),
       },
       {
         key: "counts",
-        label: "Вх / Исх (шт.)",
+        label: t(lang, "acc.col.counts"),
         numeric: true,
         render: (row) => (
           <span className="tabular-nums whitespace-nowrap text-xs text-[#57534E] dark:text-[#D1D1D6]">
@@ -939,7 +1077,7 @@ export default function App() {
       },
       {
         key: "sums",
-        label: "Сумма вх / исх",
+        label: t(lang, "acc.col.sums"),
         numeric: true,
         render: (row) => (
           <span className="tabular-nums whitespace-nowrap text-xs text-[#57534E] dark:text-[#D1D1D6]">
@@ -949,7 +1087,7 @@ export default function App() {
       },
       {
         key: "age_days",
-        label: "Возраст, дн",
+        label: t(lang, "acc.col.age"),
         numeric: true,
         render: (row) => (
           <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
@@ -962,9 +1100,9 @@ export default function App() {
       },
       {
         key: "reason",
-        label: "Главная причина",
+        label: t(lang, "acc.col.reason"),
         render: (row) => {
-          const text = row.reasons?.[0]?.text || "Без выраженных отклонений";
+          const text = row.reasons?.[0]?.text || t(lang, "tx.noDeviations");
           return (
             <div
               title={text}
@@ -977,7 +1115,7 @@ export default function App() {
       },
       {
         key: "action",
-        label: "Граф",
+        label: t(lang, "acc.col.graph"),
         align: "right",
         render: (row) => (
           <Button
@@ -989,12 +1127,12 @@ export default function App() {
               handleOpenAccount(row.id);
             }}
           >
-            Граф
+            {t(lang, "acc.col.graph")}
           </Button>
         ),
       },
     ],
-    [handleOpenAccount]
+    [handleOpenAccount, lang]
   );
 
   const summary = bundle?.summary || null;
@@ -1002,29 +1140,35 @@ export default function App() {
   const warnings = Array.isArray(bundle?.warnings) ? bundle.warnings : [];
 
   const tabs = [
-    { key: "cases", label: "Дела", count: summary?.n_cases ?? cases.length },
-    { key: "transactions", label: "Транзакции", count: summary?.n_tx ?? transactions.length },
-    { key: "accounts", label: "Счета", count: summary?.n_accounts ?? accounts.length },
+    { key: "cases", label: t(lang, "tab.cases"), count: summary?.n_cases ?? cases.length },
+    { key: "transactions", label: t(lang, "tab.transactions"), count: summary?.n_tx ?? transactions.length },
+    { key: "accounts", label: t(lang, "tab.accounts"), count: summary?.n_accounts ?? accounts.length },
   ];
 
-  // Фаза 1: Стартовый экран загрузки CSV (без автозагрузки демо)
+  // Фаза 1: Стартовый экран загрузки CSV с поэтапной анимацией (Icon -> вверх -> Dropzone)
   if (phase === "upload") {
     return (
       <div className="min-h-screen flex flex-col bg-[#FBF9F5] dark:bg-[#0B0B0D] text-[#1A1918] dark:text-[#F5F5F7]">
-        <header className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-6 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <header
+          className={cx(
+            "w-full max-w-3xl mx-auto px-4 sm:px-6 pt-6 flex items-center justify-between gap-2",
+            playIntro && "animate-intro-header"
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-7 h-7 rounded-lg bg-[#111113] dark:bg-[#F5F5F7] flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <Waypoints className="w-4 h-4 text-white dark:text-[#0B0B0D]" />
             </div>
-            <span className="font-editorial text-lg font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7]">
+            <span className="font-editorial text-lg font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7] truncate">
               TRACE Lite
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <LangSwitcher lang={lang} onChange={handleLangChange} />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
             <Button
               variant="ghost"
@@ -1032,121 +1176,150 @@ export default function App() {
               icon={Info}
               onClick={() => setAboutOpen(true)}
             >
-              О системе
+              <span className="hidden sm:inline">{t(lang, "header.about")}</span>
             </Button>
           </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
-          <div className="w-full max-w-2xl space-y-6 animate-fade-up">
-            <div className="text-center space-y-2.5">
+          <div className="w-full max-w-2xl space-y-6">
+            <div
+              className={cx(
+                "text-center space-y-3",
+                playIntro ? "animate-intro-logo" : "animate-fade-up"
+              )}
+            >
+              <div className="flex justify-center">
+                <div
+                  className="w-14 h-14 rounded-2xl bg-[#111113] dark:bg-[#F5F5F7] flex items-center justify-center shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+                  aria-hidden="true"
+                >
+                  <Waypoints className="w-7 h-7 text-white dark:text-[#0B0B0D]" />
+                </div>
+              </div>
               <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93]">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D]" aria-hidden="true" />
-                <span>Editorial Investigation Console</span>
+                <span>{t(lang, "brand.badge")}</span>
               </div>
               <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7]">
                 TRACE Lite
               </h1>
               <p className="text-sm sm:text-base text-[#57534E] dark:text-[#8E8E93] max-w-xl mx-auto leading-relaxed">
-                Ассистент L1-аналитика: сводит сотни тревог в структурированные дела и граф связей
+                {t(lang, "brand.heroSubtitle")}
               </p>
             </div>
 
-            {uploadError && (
-              <Alert
-                variant="error"
-                title="Не удалось загрузить файл"
-                onClose={() => setUploadError(null)}
-              >
-                <p>{uploadError.message}</p>
-
-                {uploadError.missing?.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    <div className="text-xs font-medium">Не хватает колонок:</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {uploadError.missing.map((col) => (
-                        <span
-                          key={col}
-                          className="font-mono text-xs px-2 py-0.5 rounded bg-[#E5484D]/15 text-[#E5484D] border border-[#E5484D]/30"
-                        >
-                          {col}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {uploadError.found?.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    <div className="text-xs font-medium">Найденные колонки:</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {uploadError.found.map((col) => (
-                        <span
-                          key={col}
-                          className="font-mono text-xs px-2 py-0.5 rounded bg-[#F5F4F0] text-[#57534E] border border-[#EAE6DF] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:border-[#232329]"
-                        >
-                          {col}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-3">
-                  <Button variant="secondary" size="sm" icon={Database} onClick={handleLoadDemo}>
-                    Открыть демо-файл
-                  </Button>
-                </div>
-              </Alert>
-            )}
-
-            <Card className="p-5 sm:p-6 space-y-5 shadow-sm">
-              <Dropzone onFileSelect={handleFileUpload} loading={uploading} />
-
-              <div className="relative flex items-center justify-center">
-                <div
-                  className="absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-[#EAE6DF] dark:border-[#232329]"
-                  aria-hidden="true"
-                />
-                <span className="relative bg-white dark:bg-[#131316] px-3 text-xs font-medium uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93]">
-                  или
-                </span>
-              </div>
-
+            <div
+              className={cx(
+                "space-y-4",
+                playIntro ? "animate-intro-card" : "animate-fade-up"
+              )}
+            >
               {uploadError && (
-                <AttachmentCard
-                  fileName={analyzingSource || "transactions.csv"}
-                  state="error"
-                  subtitle={uploadError.isServerUnavailable ? "Сервер недоступен (502) — попробуйте демо-файл" : uploadError.message}
-                  onRetry={handleLoadDemo}
-                  onRemove={() => setUploadError(null)}
-                />
+                <Alert
+                  variant="error"
+                  title={t(lang, "upload.errorTitle")}
+                  onClose={() => setUploadError(null)}
+                >
+                  <p>{uploadError.message}</p>
+
+                  {uploadError.missing?.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      <div className="text-xs font-medium">{t(lang, "upload.missingCols")}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uploadError.missing.map((col) => (
+                          <span
+                            key={col}
+                            className="font-mono text-xs px-2 py-0.5 rounded bg-[#E5484D]/15 text-[#E5484D] border border-[#E5484D]/30"
+                          >
+                            {col}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {uploadError.found?.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      <div className="text-xs font-medium">{t(lang, "upload.foundCols")}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uploadError.found.map((col) => (
+                          <span
+                            key={col}
+                            className="font-mono text-xs px-2 py-0.5 rounded bg-[#F5F4F0] text-[#57534E] border border-[#EAE6DF] dark:bg-[#1A1A1F] dark:text-[#8E8E93] dark:border-[#232329]"
+                          >
+                            {col}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-3">
+                    <Button variant="secondary" size="sm" icon={Database} onClick={handleLoadDemo}>
+                      {t(lang, "upload.openDemo")}
+                    </Button>
+                  </div>
+                </Alert>
               )}
 
-              <div className="flex flex-col items-center gap-2">
-                <Button
-                  variant="crimson"
-                  size="lg"
-                  icon={uploading ? undefined : Database}
-                  disabled={uploading}
-                  onClick={handleLoadDemo}
-                  className="w-full sm:w-auto sm:min-w-[260px]"
-                >
-                  {uploading && <Spinner className="w-4 h-4" />}
-                  {uploading ? "Анализируем…" : "Открыть демо-файл"}
-                </Button>
-                <p className="text-xs text-[#78716C] dark:text-[#8E8E93] text-center">
-                  Готовый вымышленный набор транзакций с цепочками, дроблением и скрытыми схемами
-                </p>
-              </div>
-            </Card>
+              <Card className="p-5 sm:p-6 space-y-5 shadow-sm">
+                <Dropzone onFileSelect={handleFileUpload} loading={uploading} />
+
+                <div className="relative flex items-center justify-center">
+                  <div
+                    className="absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-[#EAE6DF] dark:border-[#232329]"
+                    aria-hidden="true"
+                  />
+                  <span className="relative bg-white dark:bg-[#131316] px-3 text-xs font-medium uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93]">
+                    {t(lang, "upload.or")}
+                  </span>
+                </div>
+
+                {uploadError && (
+                  <AttachmentCard
+                    fileName={analyzingSource || "transactions.csv"}
+                    state="error"
+                    subtitle={
+                      uploadError.isServerUnavailable
+                        ? t(lang, "upload.serverUnavailableShort")
+                        : uploadError.message
+                    }
+                    onRetry={handleLoadDemo}
+                    onRemove={() => setUploadError(null)}
+                  />
+                )}
+
+                <div className="flex flex-col items-center gap-2">
+                  <Button
+                    variant="crimson"
+                    size="lg"
+                    icon={uploading ? undefined : Database}
+                    disabled={uploading}
+                    onClick={handleLoadDemo}
+                    className="w-full sm:w-auto sm:min-w-[260px]"
+                  >
+                    {uploading && <Spinner className="w-4 h-4" />}
+                    {uploading ? t(lang, "upload.analyzing") : t(lang, "upload.openDemo")}
+                  </Button>
+                  <p className="text-xs text-[#78716C] dark:text-[#8E8E93] text-center">
+                    {t(lang, "upload.demoDesc")}
+                  </p>
+                </div>
+              </Card>
+            </div>
           </div>
         </main>
 
-        <footer className="w-full max-w-3xl mx-auto px-4 sm:px-6 pb-6 text-center">
+        <footer
+          className={cx(
+            "w-full max-w-3xl mx-auto px-4 sm:px-6 pb-6 text-center",
+            playIntro && "animate-intro-header"
+          )}
+        >
           <div className="inline-flex items-center justify-center gap-2 text-xs text-[#78716C] dark:text-[#8E8E93]">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Автоблокировка отключена · Все решения принимает аналитик</span>
+            <span>{t(lang, "upload.footerEthical")}</span>
           </div>
         </footer>
 
@@ -1154,7 +1327,7 @@ export default function App() {
         <Modal
           open={aboutOpen}
           onClose={() => setAboutOpen(false)}
-          title="О системе и ограничениях"
+          title={t(lang, "header.aboutFull")}
           maxWidth="max-w-2xl"
         >
           <AboutModalContent />
@@ -1163,7 +1336,7 @@ export default function App() {
     );
   }
 
-  // Фаза 2: Экран анализа с анимированным кружком
+  // Фаза 2: Экран анализа с анимированным загрузчиком
   if (phase === "analyzing") {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-4 bg-[#FBF9F5] dark:bg-[#0B0B0D] text-[#1A1918] dark:text-[#F5F5F7]">
@@ -1183,8 +1356,8 @@ export default function App() {
 
           <KineticTraceLoader
             value={analyzeProgress}
-            label={getAnalyzeStageText(analyzeProgress)}
-            sublabel="Формируем дела и оцениваем поведенческие признаки"
+            label={getAnalyzeStageText(analyzeProgress, lang)}
+            sublabel={t(lang, "analyze.sublabel")}
           />
         </Card>
       </div>
@@ -1201,11 +1374,11 @@ export default function App() {
         accept=".csv,text/csv"
         onChange={handleFileInputChange}
         className="hidden"
-        aria-label="Загрузить CSV-файл"
+        aria-label={t(lang, "tx.uploadBtn")}
       />
 
-      {/* Шапка */}
-      <header className="h-14 bg-white dark:bg-[#131316] border-b border-[#EAE6DF] dark:border-[#232329] shrink-0">
+      {/* Мягкая полупрозрачная шапка с backdrop-blur-md */}
+      <header className="sticky top-0 z-30 h-14 bg-white/85 dark:bg-[#131316]/85 backdrop-blur-md border-b border-[#EAE6DF] dark:border-[#232329] shrink-0">
         <div className="max-w-[1440px] mx-auto h-full px-4 lg:px-6 flex items-center justify-between gap-3">
           {/* Слева: бренд */}
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1219,7 +1392,7 @@ export default function App() {
               TRACE Lite
             </span>
             <span className="hidden sm:inline text-xs text-[#78716C] dark:text-[#8E8E93] truncate">
-              Помощник L1-аналитика
+              {t(lang, "brand.subtitle")}
             </span>
           </div>
 
@@ -1227,21 +1400,21 @@ export default function App() {
           <div className="flex items-center gap-2 min-w-0">
             {bundle && (
               <div
-                title={`${bundle.file_name || "Файл"} · ${formatInt(summary?.n_tx)} строк`}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[280px] lg:max-w-[340px]"
+                title={`${bundle.file_name || "transactions.csv"} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[260px] lg:max-w-[320px]"
               >
                 <span className="truncate font-medium">{bundle.file_name || "transactions.csv"}</span>
                 <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
                 <span className="tabular-nums whitespace-nowrap text-[#57534E] dark:text-[#8E8E93]">
-                  {formatInt(summary?.n_tx)} строк
+                  {formatInt(summary?.n_tx)} {t(lang, "header.rows")}
                 </span>
               </div>
             )}
 
             {bundle && (
               <div
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
-                title={isApiMode ? "Подключён локальный backend API" : "Работает локальный офлайн-демо пакет"}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
+                title={isApiMode ? t(lang, "header.apiTitle") : t(lang, "header.offlineDemoTitle")}
               >
                 <span
                   aria-hidden="true"
@@ -1250,13 +1423,14 @@ export default function App() {
                     isApiMode ? "bg-[#30A46C]" : "bg-[#78716C] dark:bg-[#8E8E93]"
                   )}
                 />
-                <span>{isApiMode ? "API" : "Офлайн-демо"}</span>
+                <span>{isApiMode ? t(lang, "header.api") : t(lang, "header.offlineDemo")}</span>
               </div>
             )}
           </div>
 
           {/* Справа (desktop / tablet >= 768px) */}
           <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
+            <LangSwitcher lang={lang} onChange={handleLangChange} />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
 
             <Button
@@ -1265,10 +1439,10 @@ export default function App() {
               icon={Upload}
               disabled={uploading}
               onClick={() => setUploadModalOpen(true)}
-              title="Загрузить другой CSV"
+              title={t(lang, "header.uploadCsv")}
             >
               <span className="hidden xl:inline">
-                {uploading ? "Загрузка…" : "Загрузить другой CSV"}
+                {uploading ? t(lang, "header.uploading") : t(lang, "header.uploadCsv")}
               </span>
             </Button>
 
@@ -1278,30 +1452,31 @@ export default function App() {
               icon={Download}
               disabled={!bundle || uploading}
               onClick={handleDownloadResults}
-              title="Скачать results.csv"
+              title={t(lang, "header.downloadResults")}
             >
-              <span className="hidden lg:inline">Скачать results.csv</span>
+              <span className="hidden lg:inline">{t(lang, "header.downloadResults")}</span>
             </Button>
 
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setAboutOpen(true)}
-              title="О системе и ограничениях"
-              aria-label="О системе и ограничениях"
+              title={t(lang, "header.aboutFull")}
+              aria-label={t(lang, "header.aboutFull")}
             >
               <Info className="w-4 h-4" aria-hidden="true" />
             </Button>
           </div>
 
-          {/* Справа (mobile < 768px): переключатель темы + кнопка меню */}
+          {/* Справа (mobile < 768px): язык + тема + кнопка меню */}
           <div className="flex md:hidden items-center gap-1.5 shrink-0">
+            <LangSwitcher lang={lang} onChange={handleLangChange} />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setMobileMenuOpen(true)}
-              aria-label="Открыть меню действий"
+              aria-label={t(lang, "header.openMenu")}
             >
               <MoreVertical className="w-5 h-5" aria-hidden="true" />
             </Button>
@@ -1309,34 +1484,20 @@ export default function App() {
         </div>
       </header>
 
-      {/* Этическая строка */}
-      <div className="bg-[#F5F4F0] dark:bg-[#131316]/80 border-b border-[#EAE6DF] dark:border-[#232329] text-xs text-[#57534E] dark:text-[#8E8E93]">
-        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-1.5 flex items-center gap-2">
-          <ShieldCheck
-            className="w-3.5 h-3.5 text-[#78716C] dark:text-[#8E8E93] shrink-0"
-            aria-hidden="true"
-          />
-          <span>
-            Система подсвечивает риски — решение принимает аналитик. Автоблокировка отключена.
-            Данные вымышленные, ФИО не используются.
-          </span>
-        </div>
-      </div>
-
       {/* Основное содержимое */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-6 py-4 sm:py-5 space-y-4">
         {/* Ошибка загрузки CSV (прежний bundle остаётся на экране) */}
         {uploadError && (
           <Alert
             variant="error"
-            title="Файл не загружен"
+            title={t(lang, "upload.fileNotLoaded")}
             onClose={() => setUploadError(null)}
           >
             <p>{uploadError.message}</p>
 
             {uploadError.missing?.length > 0 && (
               <div className="mt-2 space-y-1">
-                <div className="text-xs font-medium">Не хватает колонок:</div>
+                <div className="text-xs font-medium">{t(lang, "upload.missingCols")}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {uploadError.missing.map((col) => (
                     <span
@@ -1352,7 +1513,7 @@ export default function App() {
 
             {uploadError.found?.length > 0 && (
               <div className="mt-2 space-y-1">
-                <div className="text-xs font-medium">Найденные колонки:</div>
+                <div className="text-xs font-medium">{t(lang, "upload.foundCols")}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {uploadError.found.map((col) => (
                     <span
@@ -1368,10 +1529,10 @@ export default function App() {
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" icon={Upload} onClick={triggerFilePicker}>
-                Выбрать другой файл
+                {t(lang, "upload.chooseAnother")}
               </Button>
               <Button variant="ghost" size="sm" icon={Database} onClick={handleLoadDemo}>
-                Открыть демо-файл
+                {t(lang, "upload.openDemo")}
               </Button>
             </div>
           </Alert>
@@ -1381,16 +1542,16 @@ export default function App() {
         {warnings.length > 0 && (
           <Alert
             variant="warning"
-            title={`Загружено с предупреждениями: пропущено ${formatInt(warnings.length)} строк`}
+            title={t(lang, "upload.warningsTitle", { count: formatInt(warnings.length) })}
           >
             <details className="mt-1">
               <summary className="cursor-pointer select-none text-xs font-medium hover:underline">
-                Показать детали пропущенных строк
+                {t(lang, "upload.warningsDetails")}
               </summary>
               <ul className="mt-2 space-y-1 text-xs font-mono">
                 {warnings.map((w, idx) => (
                   <li key={`${w.row}-${w.column}-${idx}`}>
-                    строка {w.row}: {w.column ? `${w.column} — ` : ""}
+                    {t(lang, "upload.rowPrefix")} {w.row}: {w.column ? `${w.column} — ` : ""}
                     {w.message}
                   </li>
                 ))}
@@ -1403,56 +1564,65 @@ export default function App() {
           <>
             {/* KPI-полоса */}
             <section
-              aria-label="Ключевые показатели"
+              aria-label={t(lang, "kpi.aria")}
               className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4"
             >
               <KpiCard
-                label="Транзакции"
+                label={t(lang, "kpi.transactions")}
                 value={formatInt(summary?.n_tx)}
                 barSegments={[
                   {
                     level: "low",
-                    label: "Низкий риск",
+                    label: t(lang, "risk.lowFull"),
                     value: summary?.tx_levels?.low ?? 0,
                   },
                   {
                     level: "medium",
-                    label: "Средний риск",
+                    label: t(lang, "risk.mediumFull"),
                     value: summary?.tx_levels?.medium ?? 0,
                   },
                   {
                     level: "high",
-                    label: "Высокий риск",
+                    label: t(lang, "risk.highFull"),
                     value: summary?.tx_levels?.high ?? 0,
                   },
                 ]}
-                subtitle={`низкий ${formatInt(summary?.tx_levels?.low)} · средний ${formatInt(summary?.tx_levels?.medium)} · высокий ${formatInt(summary?.tx_levels?.high)}`}
+                subtitle={t(lang, "kpi.txSubtitle", {
+                  low: formatInt(summary?.tx_levels?.low),
+                  medium: formatInt(summary?.tx_levels?.medium),
+                  high: formatInt(summary?.tx_levels?.high),
+                })}
               />
 
               <KpiCard
-                label="Счета"
+                label={t(lang, "kpi.accounts")}
                 value={formatInt(summary?.n_accounts)}
-                subtitle={`${formatInt(summary?.acc_levels?.high)} высокого риска`}
+                subtitle={t(lang, "kpi.accSubtitle", {
+                  high: formatInt(summary?.acc_levels?.high),
+                })}
               />
 
               <KpiCard
-                label="Общая сумма"
+                label={t(lang, "kpi.totalAmount")}
                 value={formatCompactAmount(summary?.total_amount)}
                 subtitle={formatPeriod(summary?.period)}
               />
 
               <KpiCard
                 accent
-                label="К проверке"
-                value={`${formatInt(summary?.n_cases)} дел`}
-                subtitle={`из ${formatInt(summary?.tx_levels?.high)} тревог · −${formatDecimal(summary?.queue_reduction_pct)}% очереди`}
+                label={t(lang, "kpi.toReview")}
+                value={t(lang, "kpi.casesValue", { count: formatInt(summary?.n_cases) })}
+                subtitle={t(lang, "kpi.casesSubtitle", {
+                  alerts: formatInt(summary?.tx_levels?.high),
+                  pct: formatDecimal(summary?.queue_reduction_pct),
+                })}
               />
             </section>
 
             {/* Вкладки: mobile (липкий сегмент grid-cols-3) */}
             <nav
-              aria-label="Разделы анализа"
-              className="sm:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-[#FBF9F5] dark:bg-[#0B0B0D] border-b border-[#EAE6DF] dark:border-[#232329]"
+              aria-label={t(lang, "tab.aria")}
+              className="sm:hidden sticky top-14 z-20 -mx-4 px-4 py-2 bg-[#FBF9F5]/95 dark:bg-[#0B0B0D]/95 backdrop-blur-xs border-b border-[#EAE6DF] dark:border-[#232329]"
             >
               <div className="grid grid-cols-3 rounded-lg border border-[#EAE6DF] dark:border-[#232329] overflow-hidden bg-white dark:bg-[#131316]">
                 {tabs.map((tab, idx) => {
@@ -1464,7 +1634,7 @@ export default function App() {
                       onClick={() => handleSelectTab(tab.key)}
                       aria-current={active ? "page" : undefined}
                       className={cx(
-                        "min-h-[44px] px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors duration-150 cursor-pointer",
+                        "min-h-[44px] px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer",
                         idx > 0 && "border-l border-[#EAE6DF] dark:border-[#232329]",
                         active
                           ? "bg-[#111113] text-white dark:bg-[#F5F5F7] dark:text-[#0B0B0D]"
@@ -1488,7 +1658,7 @@ export default function App() {
 
             {/* Вкладки: desktop */}
             <nav
-              aria-label="Разделы анализа"
+              aria-label={t(lang, "tab.aria")}
               className="hidden sm:flex items-center gap-6 border-b border-[#EAE6DF] dark:border-[#232329]"
             >
               {tabs.map((tab) => {
@@ -1533,6 +1703,7 @@ export default function App() {
                 onOpenAccount={handleOpenAccount}
                 onOpenTx={handleOpenTx}
                 onOpenMediumTx={handleOpenMediumTx}
+                lang={lang}
               />
             )}
 
@@ -1540,10 +1711,13 @@ export default function App() {
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="font-editorial text-xl font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
-                    Журнал транзакций
+                    {t(lang, "tx.title")}
                   </h2>
                   <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
-                    Показано {formatInt(filteredTransactions.length)} из {formatInt(transactions.length)}
+                    {t(lang, "tx.shown", {
+                      shown: formatInt(filteredTransactions.length),
+                      total: formatInt(transactions.length),
+                    })}
                   </span>
                 </div>
 
@@ -1551,7 +1725,7 @@ export default function App() {
                 <Card className="p-3.5 sm:p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="text-xs sm:text-sm text-[#57534E] dark:text-[#8E8E93]">
-                      Загрузите собственный CSV-файл транзакций для расчёта рисков и выделения дел.
+                      {t(lang, "tx.uploadHint")}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
@@ -1561,7 +1735,7 @@ export default function App() {
                         disabled={uploading}
                         onClick={triggerFilePicker}
                       >
-                        {uploading ? "Загрузка…" : "Загрузить CSV"}
+                        {uploading ? t(lang, "header.uploading") : t(lang, "tx.uploadBtn")}
                       </Button>
                       <Button
                         variant="secondary"
@@ -1569,7 +1743,7 @@ export default function App() {
                         icon={txDropzoneOpen ? ChevronUp : ChevronDown}
                         onClick={() => setTxDropzoneOpen((prev) => !prev)}
                       >
-                        {txDropzoneOpen ? "Скрыть область" : "Перетащить файл"}
+                        {txDropzoneOpen ? t(lang, "tx.hideDropzone") : t(lang, "tx.dropFile")}
                       </Button>
                     </div>
                   </div>
@@ -1594,15 +1768,15 @@ export default function App() {
                       type="search"
                       value={txSearch}
                       onChange={(e) => setTxSearch(e.target.value)}
-                      placeholder="Поиск по ID транзакции или счёта…"
-                      aria-label="Поиск по ID транзакции или счёта"
+                      placeholder={t(lang, "tx.searchPlaceholder")}
+                      aria-label={t(lang, "tx.searchPlaceholder")}
                       className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-8 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-white dark:bg-[#131316] text-sm text-[#1A1918] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7]"
                     />
                     {txSearch && (
                       <button
                         type="button"
                         onClick={() => setTxSearch("")}
-                        aria-label="Очистить поиск"
+                        aria-label={t(lang, "tx.clearSearch")}
                         className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#78716C] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#F5F5F7] cursor-pointer"
                       >
                         <X className="w-4 h-4" aria-hidden="true" />
@@ -1613,7 +1787,8 @@ export default function App() {
                   <LevelSegment
                     value={txLevelFilter}
                     onChange={setTxLevelFilter}
-                    ariaLabel="Фильтр транзакций по уровню риска"
+                    ariaLabel={t(lang, "tx.title")}
+                    lang={lang}
                   />
                 </div>
 
@@ -1624,7 +1799,7 @@ export default function App() {
                   pageSizeOptions={[25, 50]}
                   defaultPageSize={25}
                   onRowClick={(row) => handleOpenTx(row.id)}
-                  emptyText="Транзакции по заданному фильтру не найдены"
+                  emptyText={t(lang, "tx.empty")}
                 />
               </section>
             )}
@@ -1633,10 +1808,13 @@ export default function App() {
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="font-editorial text-xl font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
-                    Реестр счетов
+                    {t(lang, "acc.title")}
                   </h2>
                   <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
-                    Показано {formatInt(filteredAccounts.length)} из {formatInt(accounts.length)}
+                    {t(lang, "tx.shown", {
+                      shown: formatInt(filteredAccounts.length),
+                      total: formatInt(accounts.length),
+                    })}
                   </span>
                 </div>
 
@@ -1651,15 +1829,15 @@ export default function App() {
                       type="search"
                       value={accSearch}
                       onChange={(e) => setAccSearch(e.target.value)}
-                      placeholder="Поиск по ID счёта…"
-                      aria-label="Поиск по ID счёта"
+                      placeholder={t(lang, "acc.searchPlaceholder")}
+                      aria-label={t(lang, "acc.searchPlaceholder")}
                       className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-8 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-white dark:bg-[#131316] text-sm text-[#1A1918] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7]"
                     />
                     {accSearch && (
                       <button
                         type="button"
                         onClick={() => setAccSearch("")}
-                        aria-label="Очистить поиск"
+                        aria-label={t(lang, "tx.clearSearch")}
                         className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#78716C] hover:text-[#1A1918] dark:text-[#8E8E93] dark:hover:text-[#F5F5F7] cursor-pointer"
                       >
                         <X className="w-4 h-4" aria-hidden="true" />
@@ -1670,7 +1848,8 @@ export default function App() {
                   <LevelSegment
                     value={accLevelFilter}
                     onChange={setAccLevelFilter}
-                    ariaLabel="Фильтр счетов по уровню риска"
+                    ariaLabel={t(lang, "acc.title")}
+                    lang={lang}
                   />
                 </div>
 
@@ -1681,7 +1860,7 @@ export default function App() {
                   pageSizeOptions={[25, 50]}
                   defaultPageSize={25}
                   onRowClick={(row) => handleOpenAccount(row.id)}
-                  emptyText="Счета по заданному фильтру не найдены"
+                  emptyText={t(lang, "acc.empty")}
                 />
               </section>
             )}
@@ -1692,16 +1871,13 @@ export default function App() {
       {/* Футер с ограничениями */}
       <footer className="mt-8 border-t border-[#EAE6DF] dark:border-[#232329] bg-white/70 dark:bg-[#131316]/70">
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#78716C] dark:text-[#8E8E93]">
-          <p>
-            Ограничения: анализ выполняется только по загруженному файлу без данных KYC, устройств и
-            IP. Итоговое решение всегда принимает аналитик.
-          </p>
+          <p>{t(lang, "footer.limitations")}</p>
           <button
             type="button"
             onClick={() => setAboutOpen(true)}
             className="text-left sm:text-right font-medium text-[#1A1918] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors whitespace-nowrap cursor-pointer"
           >
-            Правила и ограничения →
+            {t(lang, "footer.rulesLink")}
           </button>
         </div>
       </footer>
@@ -1710,7 +1886,7 @@ export default function App() {
       <Modal
         open={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
-        title="Загрузить другой CSV"
+        title={t(lang, "header.uploadCsv")}
         maxWidth="max-w-xl"
       >
         <div className="space-y-4">
@@ -1720,7 +1896,7 @@ export default function App() {
             loading={uploading}
           />
           <p className="text-xs text-[#78716C] dark:text-[#8E8E93] text-center">
-            После загрузки будет выполнен полный расчёт рисков, дел и графа связей.
+            {t(lang, "upload.modalHint")}
           </p>
         </div>
       </Modal>
@@ -1729,7 +1905,7 @@ export default function App() {
       <Modal
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
-        title="Действия"
+        title={t(lang, "header.actions")}
         maxWidth="max-w-sm"
       >
         <div className="space-y-3">
@@ -1739,7 +1915,8 @@ export default function App() {
                 {bundle.file_name || "transactions.csv"}
               </div>
               <div className="text-[#57534E] dark:text-[#8E8E93] tabular-nums">
-                {formatInt(summary?.n_tx)} строк · {isApiMode ? "API" : "Офлайн-демо"}
+                {formatInt(summary?.n_tx)} {t(lang, "header.rows")} ·{" "}
+                {isApiMode ? t(lang, "header.api") : t(lang, "header.offlineDemo")}
               </div>
             </div>
           )}
@@ -1756,7 +1933,7 @@ export default function App() {
               }}
               className="w-full justify-start"
             >
-              {uploading ? "Загрузка…" : "Загрузить другой CSV"}
+              {uploading ? t(lang, "header.uploading") : t(lang, "header.uploadCsv")}
             </Button>
 
             <Button
@@ -1767,7 +1944,7 @@ export default function App() {
               onClick={handleLoadDemo}
               className="w-full justify-start"
             >
-              Открыть демо-файл
+              {t(lang, "upload.openDemo")}
             </Button>
 
             <Button
@@ -1778,7 +1955,7 @@ export default function App() {
               onClick={handleDownloadResults}
               className="w-full justify-start"
             >
-              Скачать results.csv
+              {t(lang, "header.downloadResults")}
             </Button>
 
             <Button
@@ -1791,7 +1968,7 @@ export default function App() {
               }}
               className="w-full justify-start"
             >
-              О системе и ограничениях
+              {t(lang, "header.aboutFull")}
             </Button>
           </div>
         </div>
@@ -1801,47 +1978,60 @@ export default function App() {
       <Modal
         open={Boolean(selectedTxId)}
         onClose={handleCloseTxModal}
-        title={selectedTx ? `Транзакция ${selectedTx.id}` : `Транзакция ${selectedTxId || ""}`}
+        title={t(lang, "modal.txTitle", { id: selectedTx?.id || selectedTxId || "" })}
         maxWidth="max-w-2xl"
       >
         {!selectedTx ? (
           <p className="text-sm text-[#57534E] dark:text-[#8E8E93]">
-            Транзакция с идентификатором <span className="font-mono">{selectedTxId}</span> не
-            найдена в текущем наборе данных.
+            {t(lang, "modal.txNotFound", { id: selectedTxId })}
           </p>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EAE6DF] dark:border-[#232329]">
               <div className="space-y-0.5">
-                <div className="text-xs text-[#57534E] dark:text-[#8E8E93]">Сумма операции</div>
+                <div className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txAmount")}
+                </div>
                 <div className="text-2xl font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
                   {formatAmount(selectedTx.amount)}
                 </div>
               </div>
-              <RiskBadge score={selectedTx.risk_score} level={selectedTx.risk_level} />
+              <LocalizedRiskBadge
+                score={selectedTx.risk_score}
+                level={selectedTx.risk_level}
+                lang={lang}
+              />
             </div>
 
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
-                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">Отправитель</dt>
+                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txSender")}
+                </dt>
                 <dd className="mt-0.5 font-mono text-[13px] font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
                   {selectedTx.sender}
                 </dd>
               </div>
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
-                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">Получатель</dt>
+                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txReceiver")}
+                </dt>
                 <dd className="mt-0.5 font-mono text-[13px] font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
                   {selectedTx.receiver}
                 </dd>
               </div>
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
-                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">Время</dt>
+                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txTime")}
+                </dt>
                 <dd className="mt-0.5 tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
                   {formatDateShort(selectedTx.ts)}
                 </dd>
               </div>
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
-                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">Канал · Город</dt>
+                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txChannelCity")}
+                </dt>
                 <dd className="mt-0.5 flex items-center gap-2 text-[#1A1918] dark:text-[#F5F5F7]">
                   <ChannelCell channel={selectedTx.channel} />
                   <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
@@ -1850,16 +2040,20 @@ export default function App() {
               </div>
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
                 <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
-                  Возраст счёта отправителя
+                  {t(lang, "modal.txSenderAge")}
                 </dt>
                 <dd className="mt-0.5 tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
-                  {formatInt(selectedTx.sender_age_days)} дн.
+                  {formatInt(selectedTx.sender_age_days)} {t(lang, "modal.txDays")}
                 </dd>
               </div>
               <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-3">
-                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">Связанное дело</dt>
+                <dt className="text-xs text-[#57534E] dark:text-[#8E8E93]">
+                  {t(lang, "modal.txLinkedCase")}
+                </dt>
                 <dd className="mt-0.5 text-[#1A1918] dark:text-[#F5F5F7]">
-                  {selectedTx.case_id ? `Дело ${selectedTx.case_id}` : "Не входит в дело"}
+                  {selectedTx.case_id
+                    ? t(lang, "tx.casePrefix", { id: selectedTx.case_id })
+                    : t(lang, "modal.txNoCase")}
                 </dd>
               </div>
             </dl>
@@ -1868,7 +2062,7 @@ export default function App() {
             {selectedTxTravelProps && (
               <div className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-                  География перемещения
+                  {t(lang, "modal.txTravel")}
                 </h3>
                 <KazakhstanTravelMap {...selectedTxTravelProps} />
               </div>
@@ -1877,7 +2071,7 @@ export default function App() {
             {/* Все причины с баллами */}
             <div className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-                Сработавшие факторы риска
+                {t(lang, "modal.txFactors")}
               </h3>
               {Array.isArray(selectedTx.reasons) && selectedTx.reasons.length > 0 ? (
                 <ul className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329] rounded-lg border border-[#EAE6DF] dark:border-[#232329]">
@@ -1907,7 +2101,7 @@ export default function App() {
                 </ul>
               ) : (
                 <p className="text-xs text-[#57534E] dark:text-[#8E8E93]">
-                  Признаки повышенного риска по данной операции не выявлены.
+                  {t(lang, "modal.txNoFactors")}
                 </p>
               )}
             </div>
@@ -1920,7 +2114,7 @@ export default function App() {
                 icon={Network}
                 onClick={() => handleOpenAccount(selectedTx.sender)}
               >
-                Граф отправителя
+                {t(lang, "modal.txSenderGraph")}
               </Button>
               <Button
                 variant="secondary"
@@ -1928,7 +2122,7 @@ export default function App() {
                 icon={Network}
                 onClick={() => handleOpenAccount(selectedTx.receiver)}
               >
-                Граф получателя
+                {t(lang, "modal.txReceiverGraph")}
               </Button>
               {selectedTx.case_id && (
                 <Button
@@ -1936,7 +2130,7 @@ export default function App() {
                   size="md"
                   onClick={() => handleSelectCase(selectedTx.case_id)}
                 >
-                  Открыть дело {selectedTx.case_id}
+                  {t(lang, "modal.txOpenCase", { id: selectedTx.case_id })}
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Button>
               )}
@@ -1949,11 +2143,7 @@ export default function App() {
       <Modal
         open={Boolean(accountGraphModal)}
         onClose={handleCloseAccountModal}
-        title={
-          accountGraphModal?.accountId
-            ? `Граф счёта ${accountGraphModal.accountId}`
-            : "Граф счёта"
-        }
+        title={t(lang, "modal.accTitle", { id: accountGraphModal?.accountId || "" })}
         maxWidth="max-w-4xl"
       >
         {accountGraphModal && (
@@ -1965,10 +2155,11 @@ export default function App() {
                   <span className="font-mono text-sm font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
                     {modalAccount.id}
                   </span>
-                  <RoleChip role={modalAccount.ui_role} />
-                  <RiskBadge
+                  <LocalizedRoleChip role={modalAccount.ui_role} lang={lang} />
+                  <LocalizedRiskBadge
                     score={modalAccount.risk_score}
                     level={modalAccount.risk_level}
+                    lang={lang}
                   />
                   {modalAccount.short_history && <ShortHistoryBadge />}
                 </div>
@@ -1982,7 +2173,7 @@ export default function App() {
                         size="sm"
                         onClick={() => handleSelectCase(cid)}
                       >
-                        Дело {cid}
+                        {t(lang, "tx.casePrefix", { id: cid })}
                         <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </Button>
                     ))}
@@ -1994,36 +2185,46 @@ export default function App() {
             {modalAccount && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                 <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-2.5">
-                  <div className="text-[#57534E] dark:text-[#8E8E93]">Входящие</div>
+                  <div className="text-[#57534E] dark:text-[#8E8E93]">
+                    {t(lang, "modal.accIncoming")}
+                  </div>
                   <div className="mt-0.5 font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
-                    {formatInt(modalAccount.in_tx)} оп. · {formatAmount(modalAccount.in_sum)}
+                    {formatInt(modalAccount.in_tx)} {t(lang, "case.opsUnit")} ·{" "}
+                    {formatAmount(modalAccount.in_sum)}
                   </div>
                 </div>
                 <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-2.5">
-                  <div className="text-[#57534E] dark:text-[#8E8E93]">Исходящие</div>
+                  <div className="text-[#57534E] dark:text-[#8E8E93]">
+                    {t(lang, "modal.accOutgoing")}
+                  </div>
                   <div className="mt-0.5 font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
-                    {formatInt(modalAccount.out_tx)} оп. · {formatAmount(modalAccount.out_sum)}
+                    {formatInt(modalAccount.out_tx)} {t(lang, "case.opsUnit")} ·{" "}
+                    {formatAmount(modalAccount.out_sum)}
                   </div>
                 </div>
                 <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-2.5">
-                  <div className="text-[#57534E] dark:text-[#8E8E93]">Возраст счёта</div>
+                  <div className="text-[#57534E] dark:text-[#8E8E93]">
+                    {t(lang, "modal.accAge")}
+                  </div>
                   <div className="mt-0.5 font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
-                    {formatInt(modalAccount.age_days)} дн.
+                    {formatInt(modalAccount.age_days)} {t(lang, "modal.txDays")}
                   </div>
                 </div>
                 <div className="rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] p-2.5">
-                  <div className="text-[#57534E] dark:text-[#8E8E93]">Связанные дела</div>
+                  <div className="text-[#57534E] dark:text-[#8E8E93]">
+                    {t(lang, "modal.accCases")}
+                  </div>
                   <div className="mt-0.5 font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7]">
                     {modalAccount.case_ids?.length
                       ? modalAccount.case_ids.join(", ")
-                      : "Нет"}
+                      : t(lang, "modal.accNone")}
                   </div>
                 </div>
               </div>
             )}
 
             {accountGraphError && (
-              <Alert variant="error" title="Ошибка построения графа">
+              <Alert variant="error" title={t(lang, "modal.accGraphError")}>
                 {accountGraphError}
               </Alert>
             )}
@@ -2031,9 +2232,10 @@ export default function App() {
             <GraphCanvas
               graph={activeAccountGraph}
               loading={accountGraphLoading}
-              title={`Связи счёта ${accountGraphModal.accountId}`}
+              title={t(lang, "modal.accConnections", { id: accountGraphModal.accountId })}
               depth={accountGraphModal.depth}
               txById={txMap}
+              lang={lang}
               onDepthChange={(nextDepth) =>
                 setAccountGraphModal((prev) =>
                   prev ? { ...prev, depth: nextDepth } : null
@@ -2057,7 +2259,7 @@ export default function App() {
               modalAccount.reasons.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-[#57534E] dark:text-[#8E8E93]">
-                    Факторы риска по счёту
+                    {t(lang, "modal.accFactors")}
                   </h3>
                   <ul className="divide-y divide-[#E7E5E4]/70 dark:divide-[#232329] rounded-lg border border-[#EAE6DF] dark:border-[#232329]">
                     {modalAccount.reasons.map((reason, idx) => {
@@ -2094,7 +2296,7 @@ export default function App() {
       <Modal
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
-        title="О системе и ограничениях"
+        title={t(lang, "header.aboutFull")}
         maxWidth="max-w-2xl"
       >
         <AboutModalContent />
