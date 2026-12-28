@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Command,
   CreditCard,
   Database,
   Download,
@@ -21,10 +22,12 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Upload,
   User,
   Waypoints,
   X,
+  Zap,
 } from "lucide-react";
 import {
   downloadResultsCsv,
@@ -65,6 +68,7 @@ import {
 } from "./components/ui";
 import { GraphCanvas } from "./components/GraphCanvas";
 import { CaseView } from "./components/CaseView";
+import { HeroInteractiveBg } from "./components/HeroInteractiveBg";
 
 const intFormatter = new Intl.NumberFormat("ru-RU", {
   maximumFractionDigits: 0,
@@ -543,7 +547,11 @@ export default function App() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Live-поток банка (работает по реальным транзакциям загруженного датасета / CSV)
+  // Command Palette (⌘K / Ctrl+K)
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+
+  // Live-поток банка (работает по реальным транзакциям загруженного датасета / CSV + edge-case инъекции)
   const [streamOpen, setStreamOpen] = useState(false);
   const [streamRunning, setStreamRunning] = useState(false);
   const [streamSpeed, setStreamSpeed] = useState(1); // 1 | 2
@@ -551,6 +559,8 @@ export default function App() {
   const [streamAlertsCount, setStreamAlertsCount] = useState(0);
   const [streamToasts, setStreamToasts] = useState([]);
   const [streamWebhookOpen, setStreamWebhookOpen] = useState(false);
+  const [injectingScenario, setInjectingScenario] = useState(null);
+  const [injectedLastEvent, setInjectedLastEvent] = useState(null);
   const streamSeenCasesRef = useRef(new Set());
 
   // Фильтры таблиц
@@ -585,8 +595,22 @@ export default function App() {
     setStreamCursor(0);
     setStreamAlertsCount(0);
     setStreamToasts([]);
+    setInjectedLastEvent(null);
     streamSeenCasesRef.current = new Set();
   }, []);
+
+  // Глобальный шорткат ⌘K / Ctrl+K для быстрого поиска
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!bundle) return;
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [bundle]);
 
   const applyBundle = useCallback(
     (nextBundle) => {
@@ -910,9 +934,10 @@ export default function App() {
 
   const streamTotal = streamTransactions.length;
   const streamLastTx =
-    streamCursor > 0 && streamTotal > 0
+    injectedLastEvent ||
+    (streamCursor > 0 && streamTotal > 0
       ? streamTransactions[Math.min(streamCursor - 1, streamTotal - 1)]
-      : null;
+      : null);
   const streamCompleted = streamTotal > 0 && streamCursor >= streamTotal;
 
   useEffect(() => {
@@ -993,6 +1018,172 @@ export default function App() {
   const handleDismissToast = useCallback((toastId) => {
     setStreamToasts((prev) => prev.filter((item) => item.toastId !== toastId));
   }, []);
+
+  // Инъекция граничного события в Live-поток (API POST /api/v1/events/transaction с локальным фоллбеком)
+  const handleInjectStreamEvent = useCallback(
+    async (scenarioKey) => {
+      if (injectingScenario) return;
+      setInjectingScenario(scenarioKey);
+
+      const nowIso = new Date().toISOString();
+      const SCENARIOS = {
+        transit: {
+          payload: {
+            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
+            timestamp: nowIso,
+            sender_account: "ACC9012",
+            receiver_account: "ACC9044",
+            amount: 950000,
+            channel: "mobile",
+            city: "Almaty",
+            sender_age_days: 9,
+          },
+          fallbackScore: 91,
+          fallbackLevel: "high",
+          fallbackReason: {
+            code: "PASS_THROUGH",
+            text: "Быстрый транзит 950 000 ₸ через новый счёт (9 дн.), выше p99",
+            points: 91,
+          },
+          suggestionKey: "stream.suggestShortHistory",
+        },
+        travel: {
+          payload: {
+            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
+            timestamp: nowIso,
+            sender_account: "ACC4410",
+            receiver_account: "ACC4488",
+            amount: 215000,
+            channel: "card",
+            city: "Astana",
+            sender_age_days: 145,
+          },
+          fallbackScore: 76,
+          fallbackLevel: "high",
+          fallbackReason: {
+            code: "IMPOSSIBLE_TRAVEL",
+            text: "Невозможное перемещение: Almaty → Astana (974 км) за 18 мин",
+            points: 76,
+          },
+          suggestionKey: "stream.suggestDefault",
+        },
+        night: {
+          payload: {
+            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
+            timestamp: nowIso.replace(/T\d{2}:\d{2}/, "T02:40"),
+            sender_account: "ACC7715",
+            receiver_account: "ACC7790",
+            amount: 340000,
+            channel: "atm",
+            city: "Shymkent",
+            sender_age_days: 14,
+          },
+          fallbackScore: 84,
+          fallbackLevel: "high",
+          fallbackReason: {
+            code: "NIGHT_BURST",
+            text: "Ночное снятие ATM (02:40) на 340 000 ₸ с нового счёта (14 дн.)",
+            points: 84,
+          },
+          suggestionKey: "stream.suggestAtm",
+        },
+        payroll: {
+          payload: {
+            transaction_id: `LIVE-${Date.now().toString().slice(-4)}`,
+            timestamp: nowIso,
+            sender_account: "CORP001",
+            receiver_account: "ACC1120",
+            amount: 420000,
+            channel: "web",
+            city: "Almaty",
+            sender_age_days: 620,
+          },
+          fallbackScore: 12,
+          fallbackLevel: "low",
+          fallbackReason: {
+            code: "PAYROLL_NORMAL",
+            text: "Регулярное зарплатное зачисление — отклонений не выявлено",
+            points: 0,
+          },
+          suggestionKey: "stream.suggestDefault",
+        },
+      };
+
+      const spec = SCENARIOS[scenarioKey];
+      if (!spec) {
+        setInjectingScenario(null);
+        return;
+      }
+
+      let resolvedScore = spec.fallbackScore;
+      let resolvedLevel = spec.fallbackLevel;
+      let resolvedReasons = [spec.fallbackReason];
+      let viaApi = false;
+
+      if (bundle?.mode === "api") {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 2500);
+        try {
+          const res = await fetch("/api/v1/events/transaction", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(spec.payload),
+            signal: controller.signal,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (Number.isFinite(Number(data?.risk_score))) {
+              resolvedScore = Math.round(Number(data.risk_score));
+              resolvedLevel = resolveRiskLevel(resolvedScore, data?.risk_level);
+              if (Array.isArray(data?.reasons) && data.reasons.length > 0) {
+                resolvedReasons = data.reasons;
+              }
+              viaApi = true;
+            }
+          }
+        } catch {
+          // Фоллбек на детерминированный локальный скоринг
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      }
+
+      const syntheticTx = {
+        id: spec.payload.transaction_id,
+        ts: spec.payload.timestamp,
+        sender: spec.payload.sender_account,
+        receiver: spec.payload.receiver_account,
+        amount: spec.payload.amount,
+        channel: spec.payload.channel,
+        city: spec.payload.city,
+        sender_age_days: spec.payload.sender_age_days,
+        risk_score: resolvedScore,
+        risk_level: resolvedLevel,
+        reasons: resolvedReasons,
+        _source: viaApi ? "api" : "local",
+      };
+
+      setInjectedLastEvent(syntheticTx);
+
+      if (resolvedScore >= 70) {
+        setStreamAlertsCount((cnt) => cnt + 1);
+        setStreamToasts((prev) =>
+          [
+            {
+              toastId: `live-${syntheticTx.id}-${Date.now()}`,
+              tx: syntheticTx,
+              linkedCase: null,
+              suggestionKey: spec.suggestionKey,
+            },
+            ...prev,
+          ].slice(0, 2)
+        );
+      }
+
+      setInjectingScenario(null);
+    },
+    [bundle?.mode, injectingScenario]
+  );
 
   const selectedTx = selectedTxId ? txMap.get(selectedTxId) || null : null;
   const modalAccount = accountGraphModal?.accountId
@@ -1270,11 +1461,20 @@ export default function App() {
 
   // Фаза 1: Стартовый экран загрузки CSV с поэтапной анимацией (Icon -> вверх -> Dropzone)
   if (phase === "upload") {
+    const heroCaps = [
+      { key: "hero.cap1", Icon: Network },
+      { key: "hero.cap2", Icon: Zap },
+      { key: "hero.cap3", Icon: Sparkles },
+      { key: "hero.cap4", Icon: ShieldCheck },
+    ];
+
     return (
-      <div className="min-h-screen flex flex-col bg-[#FBF9F5] dark:bg-[#0B0B0D] text-[#1A1918] dark:text-[#F5F5F7]">
+      <div className="relative overflow-hidden min-h-screen flex flex-col bg-[#FBF9F5] dark:bg-[#0B0B0D] text-[#1A1918] dark:text-[#F5F5F7]">
+        <HeroInteractiveBg />
+
         <header
           className={cx(
-            "w-full max-w-3xl mx-auto px-4 sm:px-6 pt-6 flex items-center justify-between gap-2",
+            "relative z-10 w-full max-w-3xl mx-auto px-4 sm:px-6 pt-6 flex items-center justify-between gap-2",
             playIntro && "animate-intro-header"
           )}
         >
@@ -1304,7 +1504,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
           <div className="w-full max-w-2xl space-y-6">
             <div
               className={cx(
@@ -1314,14 +1514,14 @@ export default function App() {
             >
               <div className="flex justify-center">
                 <div
-                  className="w-14 h-14 rounded-2xl bg-[#111113] dark:bg-[#F5F5F7] flex items-center justify-center shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+                  className="w-14 h-14 rounded-2xl bg-[#111113] dark:bg-[#F5F5F7] flex items-center justify-center shadow-sm ring-1 ring-black/5 dark:ring-white/10 transition-transform duration-300 hover:scale-105"
                   aria-hidden="true"
                 >
                   <Waypoints className="w-7 h-7 text-white dark:text-[#0B0B0D]" />
                 </div>
               </div>
-              <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D]" aria-hidden="true" />
+              <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium bg-[#F5F4F0]/90 dark:bg-[#1A1A1F]/90 backdrop-blur-xs border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D] animate-pulse" aria-hidden="true" />
                 <span>{t(lang, "brand.badge")}</span>
               </div>
               <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7]">
@@ -1386,7 +1586,7 @@ export default function App() {
                 </Alert>
               )}
 
-              <Card className="p-5 sm:p-6 space-y-5 shadow-sm">
+              <Card className="p-5 sm:p-6 space-y-5 shadow-sm bg-white/90 dark:bg-[#131316]/90 backdrop-blur-md transition-all duration-200 hover:border-[#D6D3D1] dark:hover:border-[#3A3A44]">
                 <Dropzone lang={lang} onFileSelect={handleFileUpload} loading={uploading} />
 
                 <div className="relative flex items-center justify-center">
@@ -1430,13 +1630,25 @@ export default function App() {
                   </p>
                 </div>
               </Card>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {heroCaps.map(({ key, Icon }) => (
+                  <div
+                    key={key}
+                    className="card-interactive flex items-center gap-2 rounded-xl border border-[#EAE6DF] dark:border-[#232329] bg-white/80 dark:bg-[#131316]/80 backdrop-blur-xs px-3 py-2 text-[11px] font-medium text-[#57534E] dark:text-[#D1D1D6]"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-[#E5484D] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t(lang, key)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </main>
 
         <footer
           className={cx(
-            "w-full max-w-3xl mx-auto px-4 sm:px-6 pb-6 text-center",
+            "relative z-10 w-full max-w-3xl mx-auto px-4 sm:px-6 pb-6 text-center",
             playIntro && "animate-intro-header"
           )}
         >
@@ -1520,11 +1732,11 @@ export default function App() {
           </div>
 
           {/* Центр: чип файла и индикатор режима */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             {bundle && (
               <div
                 title={`${localizeFileName(bundle.file_name || "transactions.csv", lang)} · ${formatInt(summary?.n_tx)} ${t(lang, "header.rows")}`}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[260px] lg:max-w-[320px]"
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-lg bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] px-2.5 py-1 text-xs text-[#1A1918] dark:text-[#F5F5F7] max-w-[165px] xl:max-w-[230px]"
               >
                 <span className="truncate font-medium">{localizeFileName(bundle.file_name || "transactions.csv", lang)}</span>
                 <span className="text-[#78716C] dark:text-[#8E8E93]">·</span>
@@ -1536,7 +1748,7 @@ export default function App() {
 
             {bundle && (
               <div
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium bg-[#F5F4F0] dark:bg-[#1A1A1F] border border-[#EAE6DF] dark:border-[#232329] text-[#57534E] dark:text-[#8E8E93] whitespace-nowrap shrink-0"
                 title={isApiMode ? t(lang, "header.apiTitle") : t(lang, "header.offlineDemoTitle")}
               >
                 <span
@@ -1553,6 +1765,20 @@ export default function App() {
 
           {/* Справа (desktop / tablet >= 768px) */}
           <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
+            {bundle && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCmdQuery("");
+                  setCmdOpen(true);
+                }}
+                title={`${t(lang, "cmd.btn")} (⌘K)`}
+                className="inline-flex items-center gap-1.5 h-8 px-2 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-xs text-[#57534E] dark:text-[#8E8E93] hover:text-[#1A1918] dark:hover:text-[#F5F5F7] hover:border-[#D6D3D1] dark:hover:border-[#3A3A44] transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0"
+              >
+                <Command className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <kbd className="font-mono text-[10px] font-semibold tracking-tight">⌘K</kbd>
+              </button>
+            )}
             <LangSwitcher lang={lang} onChange={handleLangChange} />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
 
@@ -1867,6 +2093,34 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE6DF]/70 dark:border-[#232329]">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#57534E] dark:text-[#8E8E93] mr-1">
+                    <Zap className="w-3 h-3 text-[#E5484D] shrink-0" aria-hidden="true" />
+                    <span>{t(lang, "stream.injectTitle")}:</span>
+                  </span>
+                  {["transit", "travel", "night", "payroll"].map((scenarioKey) => {
+                    const busy = injectingScenario === scenarioKey;
+                    const isSafe = scenarioKey === "payroll";
+                    return (
+                      <button
+                        key={scenarioKey}
+                        type="button"
+                        disabled={Boolean(injectingScenario)}
+                        onClick={() => handleInjectStreamEvent(scenarioKey)}
+                        className={cx(
+                          "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50",
+                          isSafe
+                            ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-[#30A46C] hover:bg-emerald-500/10"
+                            : "border-[#EAE6DF] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F] text-[#1A1918] dark:text-[#D1D1D6] hover:border-[#E5484D]/50 hover:text-[#E5484D]"
+                        )}
+                      >
+                        {busy && <Spinner className="w-3 h-3" />}
+                        <span>{t(lang, `stream.scenario.${scenarioKey}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {streamLastTx && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FAF9F6] dark:bg-[#0B0B0D] border border-[#EAE6DF] dark:border-[#232329] px-3 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-[#1A1918] dark:text-[#F5F5F7]">
@@ -1880,11 +2134,27 @@ export default function App() {
                         {formatAmount(streamLastTx.amount)}
                       </span>
                     </div>
-                    <LocalizedRiskBadge
-                      score={streamLastTx.risk_score}
-                      level={streamLastTx.risk_level}
-                      lang={lang}
-                    />
+                    <div className="flex items-center gap-1.5">
+                      {streamLastTx._source && (
+                        <span
+                          className={cx(
+                            "rounded-md px-1.5 py-0.5 text-[10px] font-medium border",
+                            streamLastTx._source === "api"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-[#30A46C]"
+                              : "border-[#EAE6DF] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] text-[#78716C] dark:text-[#8E8E93]"
+                          )}
+                        >
+                          {streamLastTx._source === "api"
+                            ? t(lang, "stream.apiLive")
+                            : t(lang, "stream.localScore")}
+                        </span>
+                      )}
+                      <LocalizedRiskBadge
+                        score={streamLastTx.risk_score}
+                        level={streamLastTx.risk_level}
+                        lang={lang}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -2220,6 +2490,21 @@ export default function App() {
           )}
 
           <div className="flex flex-col gap-2">
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={Command}
+              disabled={!bundle}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setCmdQuery("");
+                setCmdOpen(true);
+              }}
+              className="w-full justify-start"
+            >
+              {t(lang, "cmd.btn")}
+            </Button>
+
             <Button
               variant="secondary"
               size="lg"
@@ -2703,6 +2988,217 @@ export default function App() {
           })}
         </div>
       )}
+
+      {/* Command Palette (⌘K / Ctrl+K) */}
+      <Modal
+        open={cmdOpen}
+        onClose={() => {
+          setCmdOpen(false);
+          setCmdQuery("");
+        }}
+        title={t(lang, "cmd.btn")}
+        maxWidth="max-w-xl"
+      >
+        {(() => {
+          const q = cmdQuery.trim().toLowerCase();
+          const matchedCases = cases
+            .filter((c) => {
+              if (!q) return true;
+              const title = localizeCaseTitle(c, lang).toLowerCase();
+              return (
+                String(c.id || "").toLowerCase().includes(q) ||
+                title.includes(q) ||
+                (Array.isArray(c.accounts) &&
+                  c.accounts.some((a) => String(a).toLowerCase().includes(q)))
+              );
+            })
+            .slice(0, 5);
+          const matchedAccounts = accounts
+            .filter((a) => (!q ? true : String(a.id || "").toLowerCase().includes(q)))
+            .slice(0, 5);
+          const matchedTxs = transactions
+            .filter((tx) => {
+              if (!q) return true;
+              return (
+                String(tx.id || "").toLowerCase().includes(q) ||
+                String(tx.sender || "").toLowerCase().includes(q) ||
+                String(tx.receiver || "").toLowerCase().includes(q)
+              );
+            })
+            .slice(0, 5);
+          const quickActions = [
+            {
+              id: "stream",
+              label: t(lang, "cmd.actStream"),
+              Icon: Radio,
+              run: () => setStreamOpen((prev) => !prev),
+            },
+            {
+              id: "upload",
+              label: t(lang, "cmd.actUpload"),
+              Icon: Upload,
+              run: () => setUploadModalOpen(true),
+            },
+            {
+              id: "download",
+              label: t(lang, "cmd.actDownload"),
+              Icon: Download,
+              run: () => handleDownloadResults(),
+            },
+            {
+              id: "theme",
+              label: t(lang, "cmd.actTheme"),
+              Icon: Sparkles,
+              run: () => toggleTheme(),
+            },
+          ].filter((act) => (!q ? true : act.label.toLowerCase().includes(q)));
+
+          const hasAny =
+            matchedCases.length > 0 ||
+            matchedAccounts.length > 0 ||
+            matchedTxs.length > 0 ||
+            quickActions.length > 0;
+
+          return (
+            <div className="space-y-3.5">
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-[#78716C] dark:text-[#8E8E93] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  autoFocus
+                  value={cmdQuery}
+                  onChange={(e) => setCmdQuery(e.target.value)}
+                  placeholder={t(lang, "cmd.placeholder")}
+                  className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#EAE6DF] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] text-sm text-[#1A1918] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#E5484D]/50"
+                />
+              </div>
+
+              {!hasAny ? (
+                <div className="py-6 text-center text-xs text-[#78716C] dark:text-[#8E8E93]">
+                  {t(lang, "cmd.empty")}
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-0.5">
+                  {matchedCases.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93] px-1">
+                        {t(lang, "cmd.cases")}
+                      </div>
+                      {matchedCases.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            handleSelectCase(c.id);
+                            setCmdOpen(false);
+                            setCmdQuery("");
+                          }}
+                          className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="font-mono font-semibold text-[#1A1918] dark:text-[#F5F5F7] mr-2">
+                              {c.id}
+                            </span>
+                            <span className="text-[#57534E] dark:text-[#D1D1D6]">
+                              {localizeCaseTitle(c, lang)}
+                            </span>
+                          </div>
+                          <LocalizedRiskBadge score={c.score} level={c.risk_level} lang={lang} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {matchedAccounts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93] px-1">
+                        {t(lang, "cmd.accounts")}
+                      </div>
+                      {matchedAccounts.map((acc) => (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          onClick={() => {
+                            handleOpenAccount(acc.id);
+                            setCmdOpen(false);
+                            setCmdQuery("");
+                          }}
+                          className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono font-semibold text-[#1A1918] dark:text-[#F5F5F7]">
+                            {acc.id}
+                          </span>
+                          <LocalizedRiskBadge
+                            score={acc.risk_score}
+                            level={acc.risk_level}
+                            lang={lang}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {matchedTxs.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93] px-1">
+                        {t(lang, "cmd.transactions")}
+                      </div>
+                      {matchedTxs.map((tx) => (
+                        <button
+                          key={tx.id}
+                          type="button"
+                          onClick={() => {
+                            handleOpenTx(tx.id);
+                            setCmdOpen(false);
+                            setCmdQuery("");
+                          }}
+                          className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 truncate font-mono text-[#1A1918] dark:text-[#F5F5F7]">
+                            <span className="font-semibold mr-2">{tx.id}</span>
+                            <span className="text-[#57534E] dark:text-[#8E8E93]">
+                              {tx.sender} → {tx.receiver}
+                            </span>
+                          </div>
+                          <span className="font-semibold tabular-nums text-[#1A1918] dark:text-[#F5F5F7] shrink-0">
+                            {formatAmount(tx.amount)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {quickActions.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#78716C] dark:text-[#8E8E93] px-1">
+                        {t(lang, "cmd.actions")}
+                      </div>
+                      {quickActions.map((act) => (
+                        <button
+                          key={act.id}
+                          type="button"
+                          onClick={() => {
+                            act.run();
+                            setCmdOpen(false);
+                            setCmdQuery("");
+                          }}
+                          className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[#1A1918] dark:text-[#F5F5F7] hover:bg-[#F5F4F0] dark:hover:bg-[#1A1A1F] transition-colors cursor-pointer"
+                        >
+                          <act.Icon className="w-3.5 h-3.5 text-[#E5484D] shrink-0" aria-hidden="true" />
+                          <span>{act.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </Modal>
 
       {/* Модалка «О системе и ограничениях» */}
       <Modal

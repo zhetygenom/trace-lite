@@ -1433,10 +1433,6 @@ export function GraphCanvas({
             <span>{t(lang, "graph.legendDir")}</span>
           </span>
         </div>
-
-        <p className="mt-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
-          {t(lang, "graph.legendDisclaimer")}
-        </p>
       </div>
     </Card>
   );

@@ -17,6 +17,7 @@ import {
   MoonStar,
   RefreshCw,
   Search,
+  Send,
   ShieldOff,
   SlidersHorizontal,
   Sparkles,
@@ -143,6 +144,114 @@ function LocalizedReviewChip({ status, lang }) {
       <span>{label}</span>
     </span>
   );
+}
+
+function AssistantOrbIcon({ thinking = false, size = 20 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <g className={thinking ? "animate-orb-spin" : "animate-orb-spin-slow"}>
+        <circle
+          cx="12"
+          cy="12"
+          r="9.5"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeDasharray={thinking ? "14 7 5 7" : "22 8"}
+          strokeLinecap="round"
+          className={thinking ? "text-[#E5484D]" : "text-[#F5A623]"}
+        />
+        <circle
+          cx="12"
+          cy="2.5"
+          r="1.8"
+          className={thinking ? "fill-[#E5484D]" : "fill-[#F5A623]"}
+        />
+      </g>
+      <g className={thinking ? "animate-orb-reverse" : ""}>
+        <circle
+          cx="12"
+          cy="12"
+          r="6"
+          stroke="currentColor"
+          strokeWidth="1.1"
+          strokeDasharray="6 6"
+          strokeLinecap="round"
+          className="text-[#E5484D]/70 dark:text-[#F5A623]/70"
+        />
+      </g>
+      <circle
+        cx="12"
+        cy="12"
+        r="3.2"
+        className={cx(
+          "animate-orb-breathe",
+          thinking ? "fill-[#E5484D]" : "fill-[#F5A623]"
+        )}
+      />
+    </svg>
+  );
+}
+
+function buildCustomCaseAnswer(question, activeCase, participants, lang) {
+  if (!activeCase) return "";
+  const q = String(question || "").trim().toLowerCase();
+  if (!q) return "";
+
+  const sinks = participants.filter((p) => p.ui_role === "sink");
+  const transits = participants.filter((p) => p.ui_role === "transit");
+  const channels = Array.isArray(activeCase.channels) ? activeCase.channels.filter(Boolean) : [];
+  const atmUsed = hasAtmChannel(channels);
+  const topReasons = Array.isArray(activeCase.top_reasons) ? activeCase.top_reasons : [];
+  const leadReason = topReasons[0] ? localizeReasonText(topReasons[0], lang) : "";
+
+  if (/ложн|false|ошиб|қате|норма|legit|salary|зарплат/.test(q)) {
+    return buildDeterministicFollowUp("false_positive", activeCase, participants, lang);
+  }
+  if (/рол|role|кто|who|участник|рөл|дроп|drop|сбор|sink|транзит|transit/.test(q)) {
+    return buildDeterministicFollowUp("roles", activeCase, participants, lang);
+  }
+  if (/провер|check|шаг|step|дел|action|приоритет|тексер|дальше|next/.test(q)) {
+    return buildDeterministicFollowUp("priority", activeCase, participants, lang);
+  }
+  if (/atm|банкомат|нал|cash|канал|channel/.test(q)) {
+    if (lang === "en") {
+      return atmUsed
+        ? `ATM channel is present in case ${activeCase.id} (channels: ${channels.join(", ")}). Check withdrawal terminal and timing right after the incoming transfer.`
+        : `No ATM cash-out was detected in case ${activeCase.id} (channels: ${channels.join(", ") || "mobile/card"}).`;
+    }
+    if (lang === "kz") {
+      return atmUsed
+        ? `${activeCase.id} ісінде ATM арнасы тіркелген (арналар: ${channels.join(", ")}). Кіріс аударымнан кейінгі терминал мен уақытты тексеріңіз.`
+        : `${activeCase.id} ісінде ATM арқылы қолма-қол ақша шығару тіркелмеген (арналар: ${channels.join(", ") || "mobile/card"}).`;
+    }
+    return atmUsed
+      ? `В деле ${activeCase.id} зафиксирован канал ATM (всего: ${channels.join(", ")}). Проверьте терминал и интервал между зачислением и снятием наличных.`
+      : `В деле ${activeCase.id} снятие через ATM не зафиксировано (каналы: ${channels.join(", ") || "mobile/card"}).`;
+  }
+  if (/сумм|amount|сома|скольк|время|time|минут|уақыт|быстр|speed/.test(q)) {
+    if (lang === "en") {
+      return `Case ${activeCase.id}: ${formatAmount(activeCase.total_in)} inflow → ${formatAmount(activeCase.total_out)} outflow across ${activeCase.n_tx} ops within ${formatDurationLocalized(activeCase.duration_min, lang)}.`;
+    }
+    if (lang === "kz") {
+      return `${activeCase.id} ісі: кіріс ${formatAmount(activeCase.total_in)} → шығыс ${formatAmount(activeCase.total_out)}, ${activeCase.n_tx} оп. ${formatDurationLocalized(activeCase.duration_min, lang)} ішінде.`;
+    }
+    return `По делу ${activeCase.id}: входящий поток ${formatAmount(activeCase.total_in)} → исходящий ${formatAmount(activeCase.total_out)} за ${activeCase.n_tx} оп. (${formatDurationLocalized(activeCase.duration_min, lang)}).`;
+  }
+
+  if (lang === "en") {
+    return `Case ${activeCase.id} (${localizeCaseTitle(activeCase, lang)}) scored ${Math.round(Number(activeCase.score) || 0)}/100 across ${participants.length} accounts (${sinks.length} sink, ${transits.length} transit).${leadReason ? ` Main signal: ${leadReason}.` : ""} Final review remains with the analyst.`;
+  }
+  if (lang === "kz") {
+    return `${activeCase.id} ісі (${localizeCaseTitle(activeCase, lang)}) ${Math.round(Number(activeCase.score) || 0)}/100 ұпай алды, ${participants.length} шот қатысады.${leadReason ? ` Негізгі сигнал: ${leadReason}.` : ""} Соңғы шешімді аналитик қабылдайды.`;
+  }
+  return `Дело ${activeCase.id} (${localizeCaseTitle(activeCase, lang)}): риск ${Math.round(Number(activeCase.score) || 0)}/100, участников ${participants.length} (точек сбора: ${sinks.length}, транзит: ${transits.length}).${leadReason ? ` Главный сигнал: ${leadReason}.` : ""} Итоговое решение принимает аналитик.`;
 }
 
 
@@ -408,6 +517,9 @@ export function CaseView({
   });
   const [copiedCaseId, setCopiedCaseId] = useState(null);
   const [quickQuestionByCase, setQuickQuestionByCase] = useState({});
+  const [customQuestion, setCustomQuestion] = useState("");
+  const [customAnswerByCase, setCustomAnswerByCase] = useState({});
+  const [qaThinking, setQaThinking] = useState(false);
 
   // Доступные типы схем в текущем наборе
   const availableTypes = useMemo(() => {
@@ -937,6 +1049,27 @@ export function CaseView({
     { key: "false_positive", label: t(lang, "assistant.q.falsePositive") },
   ];
 
+  const activeCustomEntry = activeCase ? customAnswerByCase[activeCase.id] || null : null;
+
+  const handleAskCustomQuestion = (e) => {
+    e.preventDefault();
+    const trimmed = customQuestion.trim();
+    if (!trimmed || !activeCase || qaThinking) return;
+    const targetCase = activeCase;
+    const targetParticipants = participants;
+    const targetLang = lang;
+    setQaThinking(true);
+    setCustomQuestion("");
+    window.setTimeout(() => {
+      const answer = buildCustomCaseAnswer(trimmed, targetCase, targetParticipants, targetLang);
+      setCustomAnswerByCase((prev) => ({
+        ...prev,
+        [targetCase.id]: { question: trimmed, answer },
+      }));
+      setQaThinking(false);
+    }, 420);
+  };
+
   const renderExplainSection = () => (
     <div className="border-t border-[#E7E5E4] dark:border-[#232329]">
       {/* Кнопка-триггер «Спросить помощника» */}
@@ -946,8 +1079,8 @@ export function CaseView({
         aria-expanded={assistantOpen}
         className="w-full flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 text-left transition-all duration-150 hover:bg-[#F5F4F0]/60 dark:hover:bg-[#1A1A1F]/60 cursor-pointer"
       >
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2.5 min-w-0">
+          <AssistantOrbIcon thinking={explainLoading || qaThinking} size={20} />
           <span className="font-editorial text-sm font-semibold text-[#111113] dark:text-[#F5F5F7] truncate">
             {t(lang, "assistant.trigger")}
           </span>
@@ -956,11 +1089,10 @@ export function CaseView({
           </span>
         </span>
         <span className="inline-flex items-center gap-2 shrink-0">
-          {activeExplain?.source && (
-            <span className="text-[11px] text-[#78716C] dark:text-[#8E8E93]">
-              {activeExplain.source === "llm"
-                ? t(lang, "assistant.sourceLlm")
-                : t(lang, "assistant.sourceTemplate")}
+          {activeExplain?.source === "llm" && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-[#30A46C]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#30A46C] animate-pulse" aria-hidden="true" />
+              {t(lang, "assistant.sourceLlm")}
             </span>
           )}
           <ChevronDown
@@ -977,16 +1109,22 @@ export function CaseView({
         <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-0.5 space-y-3 animate-fade-up">
           <Button
             variant="secondary"
-            icon={Sparkles}
             disabled={explainLoading}
             onClick={handleGenerateExplain}
             className="w-full"
           >
-            {explainLoading
-              ? t(lang, "assistant.loading")
-              : activeExplain
-                ? t(lang, "assistant.refreshBtn")
-                : t(lang, "assistant.explainBtn")}
+            {explainLoading ? (
+              <AssistantOrbIcon thinking size={16} />
+            ) : (
+              <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {explainLoading
+                ? t(lang, "assistant.loading")
+                : activeExplain
+                  ? t(lang, "assistant.refreshBtn")
+                  : t(lang, "assistant.explainBtn")}
+            </span>
           </Button>
 
           {explainError && (
@@ -1085,7 +1223,14 @@ export function CaseView({
               {/* Подвал черновика */}
               <div className="px-3.5 py-2.5 border-t border-[#E7E5E4] dark:border-[#232329] bg-[#F5F4F0] dark:bg-[#1A1A1F] space-y-2 text-xs text-[#57534E] dark:text-[#8E8E93]">
                 <div className="flex items-center justify-between gap-2">
-                  <span>{t(lang, "assistant.anonymized")}</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{t(lang, "assistant.anonymized")}</span>
+                    {activeExplain?.source && activeExplain.source !== "llm" && (
+                      <span className="text-[10px] opacity-45 shrink-0">
+                        · {t(lang, "assistant.sourceTemplate")}
+                      </span>
+                    )}
+                  </span>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1162,6 +1307,48 @@ export function CaseView({
               )}
             </div>
           )}
+
+          {/* Интерактивный вопрос помощнику по текущему делу */}
+          <form onSubmit={handleAskCustomQuestion} className="pt-1 space-y-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={customQuestion}
+                onChange={(e) => setCustomQuestion(e.target.value)}
+                placeholder={t(lang, "assistant.askPlaceholder")}
+                disabled={qaThinking}
+                className="flex-1 min-w-0 h-9 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#0B0B0D] px-3 text-xs text-[#111113] dark:text-[#F5F5F7] placeholder:text-[#78716C] dark:placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#111113] dark:focus:ring-[#F5F5F7]"
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={qaThinking || !customQuestion.trim()}
+                aria-label={t(lang, "assistant.askBtn")}
+                className="h-9 px-3 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+
+            {qaThinking && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 px-3 py-2 text-xs text-[#57534E] dark:text-[#8E8E93] animate-fade-up">
+                <AssistantOrbIcon thinking size={16} />
+                <span>{t(lang, "assistant.thinking")}</span>
+              </div>
+            )}
+
+            {!qaThinking && activeCustomEntry && (
+              <div className="rounded-lg border border-[#E7E5E4] dark:border-[#232329] bg-[#FAF9F6] dark:bg-[#1A1A1F]/70 p-3 space-y-1 text-xs animate-fade-up">
+                <div className="font-medium text-[#111113] dark:text-[#F5F5F7]">
+                  {activeCustomEntry.question}
+                </div>
+                <p className="leading-relaxed text-[#57534E] dark:text-[#D1D1D6]">
+                  {activeCustomEntry.answer}
+                </p>
+              </div>
+            )}
+          </form>
         </div>
       )}
     </div>
@@ -1299,7 +1486,7 @@ export function CaseView({
                 }
               }}
               className={cx(
-                "p-3.5 border-l-[3px] cursor-pointer transition-all duration-150",
+                "p-3.5 border-l-[3px] cursor-pointer card-interactive",
                 getRiskLeftBorder(level),
                 isSelected
                   ? "bg-[#FAF9F6] dark:bg-[#1B1B22] border-[#111113]/40 dark:border-[#E5484D]/60 ring-1 ring-inset ring-[#111113]/25 dark:ring-[#E5484D]/45 shadow-xs"
