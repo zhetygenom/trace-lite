@@ -1,1 +1,10 @@
-{}
+{
+  "transaction_id": "CHECK-01",
+  "sender_account": "ACC0137",
+  "receiver_account": "ACC_NEW",
+  "amount": 830000,
+  "timestamp": "2026-11-25 14:09:00",
+  "channel": "mobile",
+  "city": "Алматы",
+  "sender_age_days": 28
+}

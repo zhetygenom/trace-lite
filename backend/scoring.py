@@ -15,7 +15,7 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 # ---------------------------------------------------------------------------
 # Constants & Calibration Parameters
@@ -182,7 +182,7 @@ def _detect_transit_edges(
     """Detect 1-to-1 transit hops: incoming -> outgoing within <= 120 min,
     preserving 75-105% of the amount (min amount >= 15,000)."""
     edges: List[Dict[str, Any]] = []
-    for acc in set(by_receiver.keys()) & set(by_sender.keys()):
+    for acc in sorted(set(by_receiver.keys()) & set(by_sender.keys())):
         ins = by_receiver[acc]
         outs = by_sender[acc]
         for itx in ins:
@@ -552,7 +552,7 @@ def _detect_impossible_travel(
 # ---------------------------------------------------------------------------
 
 
-def score_transactions(transactions: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def score_transactions(transactions: Sequence[Dict[str, Any]], *, include_cases=False) -> Dict[str, Any]:
     """Score every transaction AND every account in the dataset.
 
     Returns a dictionary containing:
@@ -1018,6 +1018,7 @@ def score_transactions(transactions: Sequence[Dict[str, Any]]) -> Dict[str, Any]
                 "risk_level": level,
                 "reasons": reasons,
                 "triggered_rules": triggered_rules,
+                **({"signals": signals[:3]} if include_cases else {}),
             }
         )
 
@@ -1268,7 +1269,27 @@ def score_transactions(transactions: Sequence[Dict[str, Any]]) -> Dict[str, Any]
     acc_med = sum(1 for a in scored_accounts if a["risk_level"] == "medium")
     acc_high = sum(1 for a in scored_accounts if a["risk_level"] == "high")
 
+    groups = []
+    if include_cases:
+        def add_group(kind, members):
+            groups.append((kind, [t["transaction_id"] for t in members]))
+
+        for d in diamonds:
+            add_group("diamond", [d["entry_tx"], *d["split_txs"], *d["gather_txs"]])
+        for e in collectors:
+            add_group("collector", e["in_txs"] + e["out_txs"])
+        for chain in chains:
+            groups.append(("chain", list(chain)))
+        for cycle in cycles:
+            add_group("cycle", cycle)
+        for burst in bursts:
+            if burst["is_night_burst"]:
+                add_group("night_burst", burst["txs"])
+        for series in structuring_list:
+            add_group("structuring", series["txs"])
+
     return {
+        **({"groups": groups} if include_cases else {}),
         "transactions": scored_transactions,
         "accounts": scored_accounts,
         "summary": {

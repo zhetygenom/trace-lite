@@ -149,7 +149,7 @@ function buildOfflineEgoGraph(account, depth, bundle) {
       role: acc?.ui_role || "neutral",
       risk_score: riskScore,
       risk_level: acc?.risk_level || scoreToLevel(riskScore),
-      age_days: acc?.age_days ?? 0,
+      age_days: acc?.age_days ?? null,
       short_history: Boolean(acc?.short_history),
     };
   };
@@ -183,18 +183,23 @@ function buildOfflineEgoGraph(account, depth, bundle) {
   let hiddenRing2 = 0;
   if (clampedDepth === 2 && ring1Kept.length > 0) {
     const ring2Volume = new Map();
+    const reachable = new Set();
+    for (const { sender, receiver } of transactions) {
+      if (ring1Volume.has(sender) && receiver !== account && !ring1Volume.has(receiver)) reachable.add(receiver);
+      if (ring1Volume.has(receiver) && sender !== account && !ring1Volume.has(sender)) reachable.add(sender);
+    }
     for (const tx of transactions) {
       const sIn1 = ring1Set.has(tx.sender);
       const rIn1 = ring1Set.has(tx.receiver);
-      if (sIn1 && tx.receiver && tx.receiver !== account && !ring1Set.has(tx.receiver)) {
+      if (sIn1 && reachable.has(tx.receiver)) {
         ring2Volume.set(tx.receiver, (ring2Volume.get(tx.receiver) || 0) + (Number(tx.amount) || 0));
-      } else if (rIn1 && tx.sender && tx.sender !== account && !ring1Set.has(tx.sender)) {
+      } else if (rIn1 && reachable.has(tx.sender)) {
         ring2Volume.set(tx.sender, (ring2Volume.get(tx.sender) || 0) + (Number(tx.amount) || 0));
       }
     }
     const ring2All = sortByRiskThenVolume(ring2Volume);
     ring2Kept = ring2All.slice(0, MAX_EGO_NODES_PER_RING);
-    hiddenRing2 = Math.max(0, ring2All.length - ring2Kept.length);
+    hiddenRing2 = Math.max(0, reachable.size - ring2Kept.length);
   }
 
   const keptIds = new Set([account, ...ring1Kept, ...ring2Kept]);
@@ -229,7 +234,7 @@ function buildOfflineEgoGraph(account, depth, bundle) {
   const edgeGroups = new Map();
   for (const tx of transactions) {
     if (!keptIds.has(tx.sender) || !keptIds.has(tx.receiver)) continue;
-    const key = `${tx.sender}->${tx.receiver}`;
+    const key = JSON.stringify([tx.sender, tx.receiver]);
     if (!edgeGroups.has(key)) {
       edgeGroups.set(key, []);
     }
@@ -260,7 +265,7 @@ function buildOfflineEgoGraph(account, depth, bundle) {
       target: sorted[0].receiver,
       tx_ids: txIds,
       count: sorted.length,
-      amount: Math.round(totalAmount),
+      amount: Number(totalAmount.toFixed(2)),
       ts: sorted[0].ts || "",
       channel: dominantChannel,
       risk_score: maxRisk,
@@ -293,6 +298,8 @@ export async function fetchGraph({ datasetId, caseId, account, depth = 1, bundle
   const isOffline = bundle?.mode === "offline";
   const cacheKey = `${dsId}|${caseId || ""}|${account || ""}|${depth}`;
 
+  if (caseId && bundle?.graphs?.[caseId]) return bundle.graphs[caseId];
+  if (graphCache.size > 100) graphCache.clear();
   if (graphCache.has(cacheKey)) {
     return graphCache.get(cacheKey);
   }
@@ -347,6 +354,7 @@ export async function fetchGraph({ datasetId, caseId, account, depth = 1, bundle
   }
 
   if (!res.ok) {
+    if (bundle && account && (res.status >= 500 || res.status === 404)) return buildOfflineEgoGraph(account, depth, bundle);
     throw await parseErrorResponse(res);
   }
 
@@ -596,6 +604,7 @@ export async function fetchExplain({ datasetId, caseId, account, bundle, lang = 
     return buildTemplateExplain({ caseId, account, bundle, lang });
   }
 
+  if (res.status >= 500 || (res.status === 404 && bundle)) return localDraft();
   if (!res.ok) {
     throw await parseErrorResponse(res);
   }
@@ -618,9 +627,10 @@ function buildResultsCsvBlob(bundle) {
   const rows = ["transaction_id,risk_score"];
   const transactions = Array.isArray(bundle?.transactions) ? bundle.transactions : [];
   for (const tx of transactions) {
-    rows.push(`${tx.id},${tx.risk_score}`);
+    const id = /[,"\r\n]/.test(tx.id) ? '"' + tx.id.replaceAll('"', '""') + '"' : tx.id;
+    rows.push(`${id},${tx.risk_score}`);
   }
-  return new Blob([`${rows.join("\n")}\n`], { type: "text/csv;charset=utf-8" });
+  return new Blob([`${rows.join("\r\n")}\r\n`], { type: "text/csv;charset=utf-8" });
 }
 
 /**
@@ -641,7 +651,7 @@ export async function downloadResultsCsv(bundle) {
         triggerBlobDownload(blob, "results.csv");
         return;
       }
-      if (res.status < 500) {
+      if (res.status < 500 && res.status !== 404) {
         throw await parseErrorResponse(res);
       }
     } catch (err) {
@@ -713,24 +723,25 @@ export function formatAmount(n) {
   return `${normalizeSpaces(intFormatter.format(Math.round(num)))} ₸`;
 }
 
-export function formatCompactAmount(n) {
+export function formatCompactAmount(n, lang = "ru") {
   const num = Number(n);
   if (!Number.isFinite(num)) return "0 ₸";
   if (Math.abs(num) >= 1_000_000) {
     const millions = num / 1_000_000;
+    if (lang === "en") return `${millions.toFixed(1)}M ₸`;
     return `${normalizeSpaces(oneDecimalFormatter.format(millions))} млн ₸`;
   }
   return formatAmount(num);
 }
 
-export function formatDuration(min) {
+export function formatDuration(min, lang = "ru") {
   const num = Number(min);
   if (min === null || min === undefined || !Number.isFinite(num)) return "—";
   if (Math.abs(num) >= 60) {
     const hours = num / 60;
-    return `${normalizeSpaces(oneDecimalFormatter.format(hours))} ч`;
+    return `${hours.toLocaleString(lang === "en" ? "en-US" : "ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${{ru:"ч", kz:"сағ", en:"h"}[lang]}`;
   }
-  return `+${Math.round(num)} мин`;
+  return `+${Math.round(num)} ${{ru:"мин", kz:"мин", en:"min"}[lang]}`;
 }
 
 export function formatPercent(p) {

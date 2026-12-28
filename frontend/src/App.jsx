@@ -1,3 +1,5 @@
+import { TransferCheck } from "./components/TransferCheck";
+import { SampleFlow } from "./components/SampleFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -49,13 +51,12 @@ import {
   riskLabel,
   roleLabelLocalized,
   saveLang,
+  signalText,
   t,
 } from "./lib/i18n";
 import {
   Alert,
-  AttachmentCard,
   KineticTraceLoader,
-  Spinner,
   Button,
   Card,
   DataTable,
@@ -120,7 +121,12 @@ function parseHash(hashStr) {
   const clean = String(hashStr || "").replace(/^#\/?/, "").trim();
   if (!clean) return { kind: "tab", tab: "cases" };
 
-  const parts = clean.split("/").map((p) => decodeURIComponent(p));
+  let parts;
+  try {
+    parts = clean.split("/").map(decodeURIComponent);
+  } catch {
+    return { kind: "tab", tab: "cases" };
+  }
   const [section, id] = parts;
 
   if (section === "cases") {
@@ -1316,7 +1322,7 @@ export default function App() {
           const text = localizeReasonText(row.reasons?.[0], lang) || t(lang, "tx.noDeviations");
           return (
             <div
-              title={text}
+              title={row.reasons?.[0]?.text ?? text}
               className="max-w-[240px] lg:max-w-[300px] truncate text-xs text-[#57534E] dark:text-[#8E8E93]"
             >
               {text}
@@ -1450,6 +1456,11 @@ export default function App() {
   );
 
   const summary = bundle?.summary || null;
+  const nCases = summary?.n_cases ?? 0;
+  const plural = new Intl.PluralRules(lang === "kz" ? "kk" : lang).select(nCases);
+  const caseUnit = lang === "ru"
+    ? ({ one: "дело", few: "дела", many: "дел" }[plural] ?? "дел")
+    : lang === "en" ? (plural === "one" ? "case" : "cases") : "іс";
   const isApiMode = bundle?.mode === "api";
   const warnings = Array.isArray(bundle?.warnings) ? bundle.warnings : [];
 
@@ -1485,7 +1496,7 @@ export default function App() {
             >
               <Waypoints className="w-4 h-4 text-white dark:text-[#0B0B0D]" />
             </div>
-            <span className="font-editorial text-lg font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7] truncate">
+            <span className="font-editorial text-base sm:text-lg font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7] whitespace-nowrap hidden min-[380px]:inline">
               TRACE Lite
             </span>
           </div>
@@ -1527,17 +1538,19 @@ export default function App() {
               <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-[#1A1918] dark:text-[#F5F5F7]">
                 TRACE Lite
               </h1>
-              <p className="text-sm sm:text-base text-[#57534E] dark:text-[#8E8E93] max-w-xl mx-auto leading-relaxed">
+              <p className="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed mt-3">
                 {t(lang, "brand.heroSubtitle")}
               </p>
+              <SampleFlow lang={lang} />
+              <Button variant="crimson" size="lg" icon={Database} disabled={uploading}
+                onClick={handleLoadDemo} className="mt-5 w-full">
+                {t(lang, "upload.openDemo")}
+              </Button>
+              <p className="mt-2 text-xs text-[var(--text-muted)] text-center tabular-nums">
+                {t(lang, "upload.demoDesc")}
+              </p>
             </div>
-
-            <div
-              className={cx(
-                "space-y-4",
-                playIntro ? "animate-intro-card" : "animate-fade-up"
-              )}
-            >
+            <div className="space-y-4 min-w-0 animate-fade-up">
               {uploadError && (
                 <Alert
                   variant="error"
@@ -1578,11 +1591,9 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="mt-3">
-                    <Button variant="secondary" size="sm" icon={Database} onClick={handleLoadDemo}>
-                      {t(lang, "upload.openDemo")}
-                    </Button>
-                  </div>
+                  {uploadError.row_errors.slice(0, 3).map((issue, idx) => (
+                    <p key={idx} className="mt-1 text-xs">{t(lang, "upload.rowPrefix")} {issue.row} · {issue.column} {issue.message}</p>
+                  ))}
                 </Alert>
               )}
 
@@ -1910,7 +1921,7 @@ export default function App() {
         {warnings.length > 0 && (
           <Alert
             variant="warning"
-            title={t(lang, "upload.warningsTitle", { count: formatInt(warnings.length) })}
+            title={t(lang, "upload.warningsTitle", { count: formatInt(summary?.skipped_rows ?? warnings.length) })}
           >
             <details className="mt-1">
               <summary className="cursor-pointer select-none text-xs font-medium hover:underline">
@@ -1979,8 +1990,8 @@ export default function App() {
               <KpiCard
                 accent
                 label={t(lang, "kpi.toReview")}
-                value={t(lang, "kpi.casesValue", { count: formatInt(summary?.n_cases) })}
-                subtitle={t(lang, "kpi.casesSubtitle", {
+                value={`${formatInt(nCases)} ${caseUnit}`}
+                subtitle={summary?.ungrouped_high ? t(lang, "kpi.ungrouped", { n: summary.ungrouped_high }) : t(lang, "kpi.casesSubtitle", {
                   alerts: formatInt(summary?.tx_levels?.high),
                 })}
               />
@@ -2224,7 +2235,7 @@ export default function App() {
             {/* Вкладки: desktop */}
             <nav
               aria-label={t(lang, "tab.aria")}
-              className="hidden sm:flex items-center gap-6 border-b border-[#EAE6DF] dark:border-[#232329]"
+              className="hidden sm:flex items-center gap-4 lg:gap-6 border-b border-[#EAE6DF] dark:border-[#232329]"
             >
               {tabs.map((tab) => {
                 const active = activeTab === tab.key;
@@ -2255,11 +2266,17 @@ export default function App() {
                   </button>
                 );
               })}
+              <div className="ml-auto pb-1.5">
+                <TransferCheck key={bundle.dataset_id} bundle={bundle} lang={lang} />
+              </div>
             </nav>
+            <div className="sm:hidden flex justify-end">
+              <TransferCheck key={bundle.dataset_id} bundle={bundle} lang={lang} />
+            </div>
 
             {/* Содержимое активной вкладки */}
             {activeTab === "cases" && (
-              <CaseView
+              <CaseView key={bundle.dataset_id}
                 bundle={bundle}
                 selectedCaseId={selectedCaseId}
                 onSelectCase={handleSelectCase}
@@ -2676,7 +2693,7 @@ export default function App() {
                     const pts = Number(reason.points) || 0;
                     return (
                       <li
-                        key={reason.code || idx}
+                        key={`${reason.code}-${idx}`}
                         className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs"
                       >
                         <span className="text-[#1A1918] dark:text-[#F5F5F7] leading-relaxed">
@@ -2690,7 +2707,7 @@ export default function App() {
                               : "text-[#1A1918] dark:text-[#F5F5F7]"
                           )}
                         >
-                          {formatPoints(pts)}
+                          {reason.points != null && formatPoints(pts)}
                         </span>
                       </li>
                     );
@@ -2863,7 +2880,7 @@ export default function App() {
                       const pts = Number(reason.points) || 0;
                       return (
                         <li
-                          key={reason.code || idx}
+                          key={`${reason.code}-${idx}`}
                           className="px-3 py-2 flex items-start justify-between gap-3 text-xs"
                         >
                           <span className="text-[#1A1918] dark:text-[#F5F5F7] leading-relaxed">
@@ -2877,7 +2894,7 @@ export default function App() {
                                 : "text-[#1A1918] dark:text-[#F5F5F7]"
                             )}
                           >
-                            {formatPoints(pts)}
+                            {reason.points != null && formatPoints(pts)}
                           </span>
                         </li>
                       );

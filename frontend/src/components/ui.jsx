@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -547,7 +548,7 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       className={cx(
-        "border-2 border-dashed rounded-xl p-8 sm:p-10 text-center bg-white dark:bg-[#131316] transition-colors duration-150",
+        "border-2 border-dashed rounded-xl p-5 sm:p-7 text-center bg-white dark:bg-[#131316] transition-colors duration-150",
         isDragOver && isInteractive
           ? "border-[#E5484D] bg-[#E5484D]/5 dark:border-[#E5484D] dark:bg-[#E5484D]/10"
           : "border-[#E7E5E4] dark:border-[#232329]",
@@ -561,7 +562,7 @@ export function Dropzone({ onFileSelect, onLoadDemo, disabled = false, loading =
         onChange={handleInputChange}
         disabled={!isInteractive}
         className="hidden"
-        aria-label="Выбрать CSV-файл"
+        aria-label={t(lang, "upload.pick")}
       />
 
       <Upload

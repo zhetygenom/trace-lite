@@ -1,3 +1,4 @@
+import { signalText } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -465,8 +466,11 @@ export function CaseView({
   const bundleTransactions = bundle?.transactions;
 
   const cases = useMemo(
-    () => (Array.isArray(bundleCases) ? bundleCases : []),
-    [bundleCases]
+    () => (bundleCases ?? []).map((item) => ({
+      ...item,
+      title: lang === "ru" ? item.title : t(lang, `case.type.${item.type}`),
+    })),
+    [bundleCases, lang]
   );
 
   const accountMap = useMemo(() => {
@@ -548,7 +552,7 @@ export function CaseView({
   const activeCase = useMemo(() => {
     if (cases.length === 0) return null;
     if (selectedCaseId) {
-      const found = cases.find((c) => c.id === selectedCaseId);
+      const found = filteredCases.find((c) => c.id === selectedCaseId);
       if (found) return found;
     }
     return filteredCases[0] || cases[0];
@@ -667,7 +671,7 @@ export function CaseView({
     const ids = Array.isArray(activeCase.accounts) ? activeCase.accounts : [];
     return ids.map((id) => {
       const acc = accountMap.get(id);
-      if (acc) return acc;
+      if (acc) return { ...acc, ui_role: activeCase.roles?.[id] ?? acc.ui_role };
       return {
         id,
         risk_score: 0,
@@ -719,6 +723,7 @@ export function CaseView({
       const data = await fetchExplain({
         datasetId: bundle.dataset_id,
         caseId: targetCaseId,
+        lang,
         bundle,
         lang,
       });
@@ -920,9 +925,9 @@ export function CaseView({
           className="border-t-0"
           badge={
             <span className="text-xs text-[#78716C] dark:text-[#8E8E93] tabular-nums">
-              {totalPoints > 100
-                ? `${totalPoints} → 100`
-                : `${totalPoints} ${t(lang, "case.pointsUnit")}`}
+              {activeCase.peak_tx_id} · {totalPoints === activeScore
+                ? `${totalPoints} ${t(lang, "case.pointsUnit")}`
+                : `${activeScore}/100`}
             </span>
           }
         >
@@ -937,7 +942,7 @@ export function CaseView({
                   const pts = Math.max(0, Number(reason.points) || 0);
                   const widthPct = Math.max(8, Math.round((pts / maxReasonPoints) * 100));
                   return (
-                    <li key={reason.code || idx} className="space-y-1">
+                    <li key={`${reason.code}-${idx}`} className="space-y-1">
                       <div className="flex items-start justify-between gap-2 text-xs">
                         <span className="text-[#57534E] dark:text-[#D1D1D6] leading-snug">
                           {localizeReasonText(reason, lang)}
@@ -1246,7 +1251,7 @@ export function CaseView({
                   activeExplain.sent_features.length > 0 && (
                     <details className="group">
                       <summary className="cursor-pointer select-none font-medium text-[#111113] dark:text-[#F5F5F7] hover:text-[#E5484D] dark:hover:text-[#E5484D] transition-colors duration-150">
-                        {t(lang, "assistant.whatSent")}
+                        {t(lang, activeExplain.source === "llm" ? "assistant.whatSent" : "assistant.inputs")}
                       </summary>
                       <dl className="mt-2 space-y-1 border-t border-[#E7E5E4] dark:border-[#232329] pt-2">
                         {activeExplain.sent_features.map((feat, idx) => (
@@ -1515,7 +1520,7 @@ export function CaseView({
               {/* Строка 3: чипы-метрики */}
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
-                  {formatAmount(c.total_in)} → {formatAmount(c.total_out)}
+                  {["structuring", "night_burst"].includes(c.type) ? formatAmount(c.total_out) : `${formatAmount(c.total_in)} → ${formatAmount(c.total_out)}`}
                 </span>
                 <span className="rounded bg-[#F5F4F0] dark:bg-[#1A1A1F] px-1.5 py-0.5 text-[#57534E] dark:text-[#D1D1D6]">
                   {c.n_tx} {t(lang, "case.opsUnit")}
