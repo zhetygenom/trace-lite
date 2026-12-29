@@ -890,7 +890,7 @@ def score_transactions(transactions: Sequence[Dict[str, Any]], *, include_cases=
             if it["both_card"] and amt_ratio is not None and amt_ratio >= 2.0:
                 signals.append(
                     (
-                        35,
+                        45,
                         "impossible_travel",
                         f"Невозможное перемещение по карте: {it['prev_city']} → {it['cur_city']} за {it['dt_min']:.0f} мин",
                     )
@@ -899,16 +899,16 @@ def score_transactions(transactions: Sequence[Dict[str, Any]], *, include_cases=
                 if amt_ratio < 3.0:
                     signals.append(
                         (
-                            25,
+                            28,
                             "amount_anomaly",
                             f"Повышенный чек при смене города: сумма ({fmt_amt(amt)} ₸) в {amt_ratio:.1f}× выше медианы счёта",
                         )
                     )
                 else:
-                    # Boost card-present spend jump into upper medium (60-64) for analyst review
+                    # Card-present impossible travel + spend jump >=3x -> high risk (76)
                     signals.append(
                         (
-                            16,
+                            19,
                             "card_geo_spend_confirmation",
                             f"Физический платёж по карте в нехарактерном городе ({fmt_amt(amt)} ₸, в {amt_ratio:.1f}× выше медианы)",
                         )
@@ -1160,6 +1160,14 @@ def score_transactions(transactions: Sequence[Dict[str, Any]], *, include_cases=
                     f"Ночная серия из {b['count']} переводов разным получателям за {b['span_min']:.0f} мин ({fmt_amt(b['total_amount'])} ₸)",
                 )
             )
+            for t in b["txs"]:
+                acc_roles[t["receiver_account"]].append(
+                    (
+                        52,
+                        "night_burst_recipient",
+                        f"Получатель перевода ({fmt_amt(t['amount'])} ₸) из ночной серии от {b['sender']} — требуется проверка связи",
+                    )
+                )
 
     for tid, it in impossible_travel.items():
         tx = tx_by_id[tid]

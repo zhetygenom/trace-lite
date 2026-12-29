@@ -109,7 +109,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             client.get("/api/graph?case_id=C01&account=X").status_code, 400
         )
-        self.assertEqual(client.get("/api/demo").json()["summary"]["ungrouped_high"], 0)
+        self.assertEqual(client.get("/api/demo").json()["summary"]["ungrouped_high"], 4)
         self.assertEqual(
             client.get("/api/results.csv?dataset_id=none").json()["error"]["code"],
             "DATASET_NOT_FOUND",

@@ -227,6 +227,15 @@ def explain(
         ):
             pass
     draft["unknowns"] = [unknown]
+    tx_refs = [t["id"] for t in sorted(rows, key=lambda r: -r.get("risk_score", 0))[:5]]
+    if tx_refs:
+        ref_label = {
+            "ru": f"Операции для проверки: {', '.join(tx_refs)}.",
+            "kz": f"Тексеруге арналған операциялар: {', '.join(tx_refs)}.",
+            "en": f"Transactions to review: {', '.join(tx_refs)}.",
+        }[lang]
+        if ref_label not in draft["facts"]:
+            draft["facts"].append(ref_label)
     return dict(source=source, draft=draft, sent_features=features)
 
 
@@ -251,11 +260,24 @@ def ask_case(bundle, case_id, question, lang="ru"):
         f"{alias[acc]} ({roles.get(acc, 'neutral')})" for acc in ordered_accs
     ]
     steps_summary = []
-    for t in sorted(rows, key=lambda r: r.get("ts", ""))[:12]:
+    tx_alias = {}
+    for idx_t, t in enumerate(sorted(rows, key=lambda r: r.get("ts", ""))[:12], 1):
+        tx_key = f"TX{idx_t}"
+        tx_alias[tx_key] = t["id"]
         s = alias.get(t["sender"], "A?")
         r = alias.get(t["receiver"], "A?")
         steps_summary.append(
-            f"{s} -> {r}: {t['amount']} KZT via {t.get('channel', '?')} ({t.get('ts', '')})"
+            f"[{tx_key}] {s} -> {r}: {t['amount']} KZT via {t.get('channel', '?')} ({t.get('ts', '')})"
+        )
+
+    reverse_acc = {v: k for k, v in alias.items()}
+    reverse_map = {**reverse_acc, **tx_alias}
+
+    def _dealias(text_out: str) -> str:
+        return re.sub(
+            r"\b(?:A|TX)\d+\b",
+            lambda m: reverse_map.get(m.group(0), m.group(0)),
+            text_out,
         )
 
     context = dict(
@@ -318,7 +340,7 @@ def ask_case(bundle, case_id, question, lang="ru"):
                 answer,
                 re.I,
             ):
-                return dict(source="llm", answer=answer)
+                return dict(source="llm", answer=_dealias(answer))
         except (
             httpx.HTTPError,
             httpx.InvalidURL,
